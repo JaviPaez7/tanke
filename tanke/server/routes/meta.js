@@ -2,7 +2,7 @@ import {
   provinceDisplay,
   provinceIds,
 } from "../../seo/provinces.js";
-import { FUELS } from "../lib/stations.js";
+import { FUELS, govHealth } from "../lib/stations.js";
 import { ACCOUNT_LIMITS } from "../lib/limits.js";
 import { isAssistantEnabled } from "../lib/assistant.js";
 import { prisma } from "../db.js";
@@ -22,7 +22,19 @@ export function registerMetaRoutes(app) {
         db = false;
       }
     }
-    res.set("Cache-Control", "no-store").json({ ok: true, db, uptime: Math.round(process.uptime()) });
+    // `gov` dice cuándo respondió bien el Ministerio por última vez. No cambia
+    // `ok`: si el origen cae, reiniciar el contenedor no lo arregla.
+    const gov = govHealth();
+    res.set("Cache-Control", "no-store").json({
+      ok: true,
+      db,
+      uptime: Math.round(process.uptime()),
+      gov: {
+        lastOkAt: gov.lastOkAt && new Date(gov.lastOkAt).toISOString(),
+        failingSince: gov.failingSince && new Date(gov.failingSince).toISOString(),
+        minutesSinceOk: gov.minutesSinceOk,
+      },
+    });
   });
 
   app.get("/api/meta", (_req, res) => {

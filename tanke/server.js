@@ -32,6 +32,8 @@ import { bootstrap } from "./server/bootstrap.js";
 import { prisma } from "./server/db.js";
 import { startBackgroundJobs } from "./server/jobs.js";
 import { rateLimit } from "./server/lib/auth.js";
+import { setStationsBackup } from "./server/lib/stations.js";
+import { prismaStationsBackup } from "./server/lib/stationsBackup.js";
 import {
   buildPolicy,
   cspHeaderName,
@@ -138,10 +140,11 @@ app.get("/gasolineras/:slug", async (req, res) => {
 
   try {
     const id = provinceIds[provinceKey];
-    const stations = await fetchStations(id);
+    const { stations, staleAt } = await fetchStations(id);
     const html = renderProvinceLanding({
       provinceKey,
       stations,
+      staleAt,
       avg95: averagePrice(stations, "price95"),
       avgDiesel: averagePrice(stations, "priceDiesel"),
       top95: cheapest(stations, "price95", 12),
@@ -231,6 +234,9 @@ function notFoundHtml() {
 }
 
 await bootstrap(prisma);
-if (prisma) startBackgroundJobs(prisma);
+if (prisma) {
+  setStationsBackup(prismaStationsBackup(prisma));
+  startBackgroundJobs(prisma);
+}
 
 app.listen(PORT, () => console.log(`tanke server listening on ${PORT}`));

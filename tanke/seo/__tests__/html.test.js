@@ -88,4 +88,17 @@ describe("landings SEO con el diseño de la app", () => {
   it("el script de tema es el único inline ejecutable: su hash basta en la CSP", () => {
     expect(inlineScriptHashes(province())).toEqual(inlineScriptHashes(THEME_SCRIPT));
   });
+
+  it("con datos de respaldo dice de cuándo son los precios, en hora canaria", () => {
+    // 15:30 UTC = 15:30 en Canarias en diciembre.
+    const html = province({ staleAt: Date.UTC(2026, 11, 2, 15, 30) });
+    expect(html).toContain("El Ministerio no responde ahora mismo");
+    expect(html).toContain("2 de diciembre");
+    expect(html).toContain("15:30");
+    expect(html).toContain("hora canaria");
+  });
+
+  it("con datos al día no enseña aviso de respaldo", () => {
+    expect(province()).not.toContain("El Ministerio no responde");
+  });
 });

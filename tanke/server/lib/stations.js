@@ -39,10 +39,38 @@ function num(value) {
   return parseFloat(String(value || "0").replace(",", ".")) || 0;
 }
 
-export async function fetchRawGas(id = "35") {
-  const targetUrl =
-    id === "all" ? GOV_URL_ALL : `${GOV_URL_PROVINCE}/${id}`;
+// Estado del origen. Lo leen /api/health y el aviso por correo: el 2 de
+// diciembre de 2026 el Ministerio cambió de host y Tanke estuvo casi dos
+// semanas sin datos sin que nadie se enterase.
+const govStatus = {
+  lastOkAt: null,
+  lastErrorAt: null,
+  lastError: null,
+  failingSince: null,
+};
 
+function markGovOk() {
+  govStatus.lastOkAt = Date.now();
+  govStatus.failingSince = null;
+}
+
+function markGovError(error) {
+  const now = Date.now();
+  govStatus.lastErrorAt = now;
+  govStatus.lastError = String(error?.message || error).slice(0, 200);
+  govStatus.failingSince ??= now;
+}
+
+/** Cuándo respondió bien el Ministerio por última vez y desde cuándo falla. */
+export function govHealth(now = Date.now()) {
+  return {
+    ...govStatus,
+    minutesSinceOk:
+      govStatus.lastOkAt === null ? null : Math.round((now - govStatus.lastOkAt) / 60000),
+  };
+}
+
+async function fetchGovJson(targetUrl) {
   const response = await fetch(targetUrl, {
     headers: {
       "User-Agent": BROWSER_UA,
@@ -56,6 +84,42 @@ export async function fetchRawGas(id = "35") {
   }
 
   return response.json();
+}
+
+export async function fetchRawGas(id = "35") {
+  const targetUrl =
+    id === "all" ? GOV_URL_ALL : `${GOV_URL_PROVINCE}/${id}`;
+
+  let data;
+  try {
+    data = await fetchGovJson(targetUrl);
+  } catch (error) {
+    markGovError(error);
+    throw error;
+  }
+
+  // Un 200 sin estaciones tampoco es un Ministerio sano. No se lanza aquí: el
+  // llamante ya decide qué hacer con una respuesta inválida.
+  const list = data?.ListaEESSPrecio;
+  if (Array.isArray(list) && list.length > 0) markGovOk();
+  else markGovError(new Error("Respuesta del Ministerio sin estaciones"));
+  return data;
+}
+
+function govDate(date) {
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${day}-${month}-${date.getUTCFullYear()}`;
+}
+
+/** Precios de una provincia en un día pasado (`date` a medianoche UTC). */
+export async function fetchRawGasHist(id, date) {
+  if (!isValidStationId(String(id)) || id === "all") {
+    throw new InvalidProvinceError(id);
+  }
+  return fetchGovJson(
+    `${GOV_API_BASE}/EstacionesTerrestresHist/FiltroProvincia/${govDate(date)}/${id}`,
+  );
 }
 
 export function normalizeStations(rawData) {
@@ -97,8 +161,71 @@ const STALE_MAX_MS = 6 * 60 * 60 * 1000;
 // seguridad por si algún día entra otra vía de acceso.
 const MAX_CACHE_ENTRIES = 64;
 
+// Si el Ministerio acaba de fallar y hay algo que enseñar, no se vuelve a
+// preguntar hasta pasado este rato: un origen que tarda 15 s en dar timeout
+// haría esperar a cada visitante.
+const RETRY_AFTER_MS = 60 * 1000;
+
+// La copia persistente se escribe como mucho una vez por hora y clave: la de
+// toda España pesa varios MB.
+const BACKUP_EVERY_MS = 60 * 60 * 1000;
+
 const cache = new Map();
 const pending = new Map();
+const recentFailure = new Map();
+const lastBackupAt = new Map();
+let backupStore = null;
+
+/**
+ * Copia persistente de la última respuesta buena (en producción, Postgres).
+ * Sin ella, una caída de más de STALE_MAX_MS o un reinicio dejaban la web
+ * sin gasolineras. `store` = { load(key), save(key, fetchedAt, stations) }.
+ */
+export function setStationsBackup(store) {
+  backupStore = store;
+  lastBackupAt.clear();
+}
+
+function saveBackup(key, at, data) {
+  if (!backupStore) return;
+  if (at - (lastBackupAt.get(key) ?? -Infinity) < BACKUP_EVERY_MS) return;
+  lastBackupAt.set(key, at);
+  Promise.resolve()
+    .then(() => backupStore.save(key, new Date(at), data))
+    .catch((error) => {
+      lastBackupAt.delete(key);
+      console.error(`Copia de respaldo ${key}:`, error.message);
+    });
+}
+
+async function loadBackup(key) {
+  if (!backupStore) return null;
+  try {
+    const row = await backupStore.load(key);
+    if (!row || !Array.isArray(row.stations) || row.stations.length === 0) return null;
+    return { at: new Date(row.fetchedAt).getTime(), data: row.stations };
+  } catch (error) {
+    console.error(`Copia de respaldo ${key}:`, error.message);
+    return null;
+  }
+}
+
+async function serveFallback(key, hit, age, error) {
+  if (hit && age < STALE_MAX_MS) {
+    console.warn(
+      `Ministerio caido (${error.message}); sirviendo copia de hace ${Math.round(age / 60000)} min`,
+    );
+    return { stations: hit.data, fetchedAt: hit.at, stale: true };
+  }
+  const saved = await loadBackup(key);
+  if (saved) {
+    console.warn(
+      `Ministerio caido (${error.message}); sirviendo la copia guardada del ${new Date(saved.at).toISOString()}`,
+    );
+    return { stations: saved.data, fetchedAt: saved.at, stale: true };
+  }
+  throw error;
+}
 
 /** Solo para pruebas: cuantas provincias hay en memoria ahora mismo. */
 export function cacheSize() {
@@ -130,6 +257,15 @@ export async function fetchStationsCached(id = "35") {
     return { stations: hit.data, fetchedAt: hit.at, stale: false };
   }
 
+  const failed = recentFailure.get(key);
+  if (failed && Date.now() - failed.at < RETRY_AFTER_MS) {
+    try {
+      return await serveFallback(key, hit, age, failed.error);
+    } catch {
+      // Nada que enseñar: mejor volver a intentarlo que fallar sin preguntar.
+    }
+  }
+
   // Si entran varias peticiones a la vez comparten una sola descarga: antes
   // cada visitante abria su propia llamada al Ministerio.
   let job = pending.get(key);
@@ -140,8 +276,15 @@ export async function fetchStationsCached(id = "35") {
         if (data.length === 0) {
           throw new Error("Respuesta inválida del Ministerio: no contiene estaciones");
         }
-        remember(key, { at: Date.now(), data });
+        const at = Date.now();
+        remember(key, { at, data });
+        recentFailure.delete(key);
+        saveBackup(key, at, data);
         return data;
+      })
+      .catch((error) => {
+        recentFailure.set(key, { at: Date.now(), error });
+        throw error;
       })
       .finally(() => pending.delete(key));
     pending.set(key, job);
@@ -151,13 +294,7 @@ export async function fetchStationsCached(id = "35") {
     const data = await job;
     return { stations: data, fetchedAt: Date.now(), stale: false };
   } catch (error) {
-    if (hit && age < STALE_MAX_MS) {
-      console.warn(
-        `Ministerio caido (${error.message}); sirviendo copia de hace ${Math.round(age / 60000)} min`,
-      );
-      return { stations: hit.data, fetchedAt: hit.at, stale: true };
-    }
-    throw error;
+    return serveFallback(key, hit, age, error);
   }
 }
 
