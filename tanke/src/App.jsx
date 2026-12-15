@@ -156,7 +156,7 @@ function App() {
     // Nunca mezclar la etiqueta de una provincia con resultados de la anterior.
     setAllStationsInProvince([]);
     try {
-      const { stations: data, stale } = await getAllGasStations(id);
+      const { stations: data, stale, fetchedAt } = await getAllGasStations(id);
       if (requestId !== lastRequestRef.current) return; // obsoleta
 
       if (data.length === 0) {
@@ -168,8 +168,20 @@ function App() {
         const sortedData = [...data].sort((a, b) => a.price95 - b.price95);
         setAllStationsInProvince(sortedData);
         if (stale) {
+          // Con la copia guardada en BD el dato puede tener días: la fecha
+          // evita que alguien reposte creyendo que el precio es de hoy.
+          const when = fetchedAt
+            ? new Intl.DateTimeFormat("es-ES", {
+                day: "numeric",
+                month: "long",
+                hour: "2-digit",
+                minute: "2-digit",
+              }).format(new Date(fetchedAt))
+            : "";
           setStaleNotice(
-            "El Ministerio no responde ahora mismo. Te enseñamos los últimos precios que pudimos leer.",
+            when
+              ? `El Ministerio no responde ahora mismo. Te enseñamos los precios del ${when}.`
+              : "El Ministerio no responde ahora mismo. Te enseñamos los últimos precios que pudimos leer.",
           );
         }
       }

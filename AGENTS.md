@@ -54,7 +54,22 @@ No llames la API del Ministerio desde el cliente.
 
 `/api/gas` devuelve `{ stations, fetchedAt, stale }` **ya normalizado** (no el
 JSON crudo). Caché de 10 min compartida con las landings SEO; si el Ministerio
-falla se sirve la última copia buena hasta 6 h con `stale: true`.
+falla se sirve la última copia buena en memoria hasta 6 h con `stale: true`, y
+después la guardada en Postgres (`StationsCache`, se escribe como mucho una vez
+por hora y provincia), también con `stale: true` y su `fetchedAt`. La web y las
+landings enseñan la fecha de esa copia. Tras un fallo no se vuelve a preguntar
+al Ministerio durante 1 min si hay copia que servir.
+
+Vigilancia del origen: `govHealth()` (en `/api/health` como `gov`) guarda la
+última respuesta buena y desde cuándo falla; un 200 sin estaciones cuenta como
+fallo. El job horario consulta una provincia aunque no haya visitas y
+`server/lib/opsAlert.js` manda un correo a `OPS_ALERT_EMAIL` si el fallo dura
+más de `OPS_ALERT_AFTER_MINUTES` (180), y otro cuando vuelve.
+
+Huecos del histórico: `node server/scripts/backfill-snapshots.js AAAA-MM-DD
+[AAAA-MM-DD]` los rellena con el endpoint histórico del Ministerio
+(`EstacionesTerrestresHist/FiltroProvincia/dd-mm-aaaa/<id>`) para las
+provincias de `SNAPSHOT_PROVINCES`.
 
 ## Asistente de búsqueda
 

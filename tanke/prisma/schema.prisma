@@ -187,6 +187,15 @@ model PriceSnapshot {
   @@index([provinceId, capturedDate])
 }
 
+// Última respuesta buena del Ministerio por clave (provincia o "all"). Se
+// sirve si el origen cae, sin límite de antigüedad y avisando de la fecha.
+model StationsCache {
+  key       String   @id
+  fetchedAt DateTime
+  stations  Json
+  updatedAt DateTime @updatedAt
+}
+
 model IngestionRun {
   id          String    @id @default(cuid())
   startedAt   DateTime  @default(now())

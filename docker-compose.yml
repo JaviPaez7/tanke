@@ -39,6 +39,12 @@ services:
       APP_URL: ${APP_URL:-https://tanke.javistudio.dev}
       SMTP_URL: ${SMTP_URL:-}
       EMAIL_FROM: ${EMAIL_FROM:-Tanke <no-reply@mail.javistudio.dev>}
+      # Aviso por correo si el Ministerio lleva horas sin dar datos (ver
+      # server/lib/opsAlert.js). Sin destinatario no se avisa a nadie.
+      OPS_ALERT_EMAIL: ${OPS_ALERT_EMAIL:-}
+      OPS_ALERT_AFTER_MINUTES: ${OPS_ALERT_AFTER_MINUTES:-180}
+      # Base de la API del Ministerio; vacia = la de server/lib/stations.js.
+      GOV_API_BASE: ${GOV_API_BASE:-}
       # CSP en modo informe hasta que valga true (ver server/lib/csp.js).
       CSP_ENFORCE: ${CSP_ENFORCE:-false}
       # Asistente de busqueda (Claude). Sin clave no aparece en el buscador.

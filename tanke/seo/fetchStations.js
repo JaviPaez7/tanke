@@ -4,10 +4,15 @@
  * minutos, así que una landing y el buscador pedían lo mismo al Ministerio por
  * separado y podían enseñar precios distintos.
  */
-import { fetchNormalized } from "../server/lib/stations.js";
+import { fetchStationsCached } from "../server/lib/stations.js";
 
-export function fetchStations(provinceId = "35") {
-  return fetchNormalized(provinceId);
+/**
+ * Estaciones de la provincia y, si el Ministerio no responde, desde cuándo son
+ * los precios (`staleAt`, en ms) para que la landing no los venda como de hoy.
+ */
+export async function fetchStations(provinceId = "35") {
+  const { stations, stale, fetchedAt } = await fetchStationsCached(provinceId);
+  return { stations, staleAt: stale ? fetchedAt : null };
 }
 
 export function cheapest(stations, priceKey, limit = 12) {

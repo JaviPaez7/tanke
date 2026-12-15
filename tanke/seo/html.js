@@ -241,6 +241,7 @@ export function renderProvinceLanding({
   avgDiesel,
   top95,
   topDiesel,
+  staleAt = null,
 }) {
   const name = displayName(provinceKey);
   const slug = provinceSlug(provinceKey);
@@ -252,6 +253,20 @@ export function renderProvinceLanding({
   const isCanarias =
     provinceKey === "Las Palmas" || provinceKey === "Santa Cruz de Tenerife";
 
+  // Si el Ministerio no responde se sirve la última copia guardada, que puede
+  // tener días: la fecha evita venderla como precio de hoy.
+  const staleNote = staleAt
+    ? `<p class="${ui.note}" role="status">El Ministerio no responde ahora mismo: estos precios son del ${escapeHtml(
+        new Intl.DateTimeFormat("es-ES", {
+          day: "numeric",
+          month: "long",
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: isCanarias ? "Atlantic/Canary" : "Europe/Madrid",
+        }).format(new Date(staleAt)),
+      )} (hora ${isCanarias ? "canaria" : "peninsular"}).</p>`
+    : "";
+
   const body = `
     ${pageHead({
       title: `Gasolineras más baratas en ${escapeHtml(name)}`,
@@ -262,6 +277,7 @@ export function renderProvinceLanding({
         { href: "/guia/ahorrar-gasolina", label: "Cómo ahorrar en gasolina", ghost: true },
       ],
     })}
+    ${staleNote}
     <div class="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
       ${stat("Media G95", formatPrice(avg95))}
       ${stat("Media diésel", formatPrice(avgDiesel))}

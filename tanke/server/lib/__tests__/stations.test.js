@@ -213,6 +213,110 @@ describe("fetchStationsCached", () => {
     await expect(fetchStationsCached("35")).rejects.toThrow(/403/);
   });
 
+  function memoryStore(initial = {}) {
+    const rows = new Map(Object.entries(initial));
+    return {
+      rows,
+      load: vi.fn(async (key) => rows.get(key) ?? null),
+      save: vi.fn(async (key, fetchedAt, stations) => {
+        rows.set(key, { key, fetchedAt, stations });
+      }),
+    };
+  }
+
+  it("guarda en la copia persistente cada respuesta buena", async () => {
+    const { fetchStationsCached, setStationsBackup } = await loadStations();
+    const store = memoryStore();
+    setStationsBackup(store);
+    stubFetch(async () => ({
+      ok: true,
+      json: async () => ({ ListaEESSPrecio: [govStation()] }),
+    }));
+
+    const fresh = await fetchStationsCached("35");
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalledTimes(1));
+    const [key, fetchedAt, stations] = store.save.mock.calls[0];
+    expect(key).toBe("35");
+    expect(fetchedAt).toBeInstanceOf(Date);
+    expect(stations).toEqual(fresh.stations);
+  });
+
+  it("tras un reinicio con el Ministerio caído sirve la copia guardada, con su fecha", async () => {
+    const { fetchStationsCached, setStationsBackup } = await loadStations();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const savedAt = new Date("2026-12-02T09:00:00Z");
+    const saved = [{ id: "1234", name: "REPSOL", price95: 1.239 }];
+    setStationsBackup(memoryStore({ 35: { fetchedAt: savedAt, stations: saved } }));
+    stubFetch(async () => ({ ok: false, status: 503, json: async () => ({}) }));
+
+    const result = await fetchStationsCached("35");
+    expect(result.stale).toBe(true);
+    expect(result.stations).toEqual(saved);
+    expect(result.fetchedAt).toBe(savedAt.getTime());
+  });
+
+  it("sin copia guardada sigue propagando el error", async () => {
+    const { fetchStationsCached, setStationsBackup } = await loadStations();
+    setStationsBackup(memoryStore());
+    stubFetch(async () => ({ ok: false, status: 503, json: async () => ({}) }));
+    await expect(fetchStationsCached("35")).rejects.toThrow(/503/);
+  });
+
+  it("con el Ministerio recién caído no hace esperar a cada visita", async () => {
+    const { fetchStationsCached, setStationsBackup } = await loadStations();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    setStationsBackup(
+      memoryStore({ 35: { fetchedAt: new Date(), stations: [{ id: "1", price95: 1.2 }] } }),
+    );
+    const spy = stubFetch(async () => ({ ok: false, status: 503, json: async () => ({}) }));
+
+    await fetchStationsCached("35");
+    await fetchStationsCached("35");
+    await fetchStationsCached("35");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("anota en govHealth desde cuándo falla el Ministerio y lo limpia al volver", async () => {
+    const { fetchStationsCached, govHealth } = await loadStations();
+    let falla = true;
+    stubFetch(async () =>
+      falla
+        ? { ok: false, status: 503, json: async () => ({}) }
+        : { ok: true, json: async () => ({ ListaEESSPrecio: [govStation()] }) },
+    );
+
+    expect(govHealth().lastOkAt).toBeNull();
+    await expect(fetchStationsCached("35")).rejects.toThrow(/503/);
+    expect(govHealth().failingSince).not.toBeNull();
+    expect(govHealth().lastError).toMatch(/503/);
+
+    falla = false;
+    await fetchStationsCached("38");
+    expect(govHealth().failingSince).toBeNull();
+    expect(govHealth().lastOkAt).not.toBeNull();
+  });
+
+  it("un 200 sin estaciones cuenta como Ministerio caído", async () => {
+    const { fetchStationsCached, govHealth } = await loadStations();
+    stubFetch(async () => ({ ok: true, json: async () => ({ ListaEESSPrecio: [] }) }));
+    await expect(fetchStationsCached("35")).rejects.toThrow(/no contiene estaciones/);
+    expect(govHealth().failingSince).not.toBeNull();
+  });
+
+  it("pide el histórico de un día con la fecha en formato del Ministerio", async () => {
+    const { fetchRawGasHist } = await loadStations();
+    const spy = stubFetch(async () => ({
+      ok: true,
+      json: async () => ({ ListaEESSPrecio: [govStation()] }),
+    }));
+
+    await fetchRawGasHist("35", new Date(Date.UTC(2026, 11, 3)));
+    expect(spy.mock.calls[0][0]).toMatch(
+      /\/EstacionesTerrestresHist\/FiltroProvincia\/03-12-2026\/35$/,
+    );
+    await expect(fetchRawGasHist("all", new Date())).rejects.toThrow(/Provincia no válida/);
+  });
+
   it("preserva la copia buena ante una respuesta 200 con esquema inválido", async () => {
     vi.useFakeTimers();
     try {
