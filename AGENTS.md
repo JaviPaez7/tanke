@@ -48,6 +48,7 @@ El browser **solo** llama `/api/gas?id=<provincia|all>` (`src/services/gasStatio
 
 - Dev: Vite proxyea `/api` → Express (`127.0.0.1:3003`)
 - Prod: Express fetch con User-Agent de navegador (evita CORS + 403 del Ministerio)
+- Origen: `https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes` (`GOV_API_BASE` lo cambia sin tocar código). El host antiguo, `sedeaplicaciones.minetur.gob.es`, da 503 permanente desde el 2 de diciembre de 2026.
 
 No llames la API del Ministerio desde el cliente.
 

@@ -1,7 +1,13 @@
-const GOV_URL_PROVINCE =
-  "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia";
-const GOV_URL_ALL =
-  "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/";
+// El Ministerio trasladó la API de sedeaplicaciones.minetur.gob.es (503
+// permanente desde el 2 de diciembre de 2026) a energia.serviciosmin.gob.es,
+// con las mismas rutas y el mismo JSON. GOV_API_BASE permite cambiarla sin
+// tocar código si vuelve a moverse.
+const GOV_API_BASE = (
+  process.env.GOV_API_BASE ||
+  "https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes"
+).replace(/\/+$/, "");
+const GOV_URL_PROVINCE = `${GOV_API_BASE}/EstacionesTerrestres/FiltroProvincia`;
+const GOV_URL_ALL = `${GOV_API_BASE}/EstacionesTerrestres/`;
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
