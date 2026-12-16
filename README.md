@@ -4,8 +4,13 @@ Encuentra las gasolineras más baratas de España según combustible, depósito 
 
 **En vivo:** [tanke.javistudio.dev](https://tanke.javistudio.dev)
 
+| Buscador con IA y filtros | Mapa con los precios |
+|---|---|
+| ![Buscador de Tanke: búsqueda en lenguaje natural y filtros](docs/screenshots/buscador.webp) | ![Mapa de gasolineras de Las Palmas con sus precios](docs/screenshots/mapa.webp) |
+
 ## Características
 
+- Búsqueda en lenguaje natural con IA: «diésel barato en Arona» o «gasolina 98 cerca de mí a 10 km» rellenan los filtros de provincia, municipio, combustible, texto y GPS ([detalle](#búsqueda-con-ia))
 - Filtro por provincia / municipio (por defecto Canarias · Las Palmas)
 - Ordenar por Gasolina 95/98, Diésel / Diésel+, GLP
 - Estimación de coste y ahorro según litros del depósito
@@ -31,9 +36,22 @@ Encuentra las gasolineras más baratas de España según combustible, depósito 
 | Email | Nodemailer sobre Resend SMTP (`mail.javistudio.dev`) |
 | BD | PostgreSQL 16 · Prisma |
 | Datos | API pública de carburantes (Ministerio) |
+| IA | Claude Haiku 5.5 (SDK de Anthropic) con salida estructurada |
 | Infra | Docker · Traefik · GHCR · VPS Hetzner |
 
 La app vive en [`tanke/`](./tanke/). El proxy evita CORS y el 403 del origen gubernamental.
+
+## Búsqueda con IA
+
+El cuadro «Pide lo que buscas» convierte una frase en los filtros que ya tiene la app. No sustituye al buscador: lo rellena, y el usuario ve y puede corregir lo que ha entendido.
+
+- **Servidor y salida estructurada.** `POST /api/assistant/search` llama a Claude Haiku 5.5 (configurable con `ANTHROPIC_MODEL`) con un esquema JSON de filtros. La clave nunca llega al navegador y el modelo no ve precios ni gasolineras: solo traduce la frase.
+- **Validación.** Todo lo que devuelve el modelo se comprueba antes de usarlo: provincia y combustible tienen que ser valores conocidos, y el municipio se cuadra con el nombre exacto que usa el Ministerio. Lo que no encaja se descarta, y un municipio que no reconoce se busca como texto.
+- **Coste acotado.** 10 peticiones por minuto por IP, caché de 1 hora por frase y un tope diario (`ASSISTANT_DAILY_LIMIT`, 1.000 por defecto). Al llegar al tope, el asistente se apaga hasta el día siguiente y quedan los filtros normales.
+- **Opcional.** Sin `ANTHROPIC_API_KEY` el cuadro no aparece y la app funciona igual.
+- **Pruebas.** `server/lib/__tests__/assistant.test.js` cubre la validación de la respuesta, la caché, el caso sin clave y la ruta HTTP, con el cliente de Claude simulado.
+
+Código: [`server/lib/assistant.js`](tanke/server/lib/assistant.js), [`server/routes/assistant.js`](tanke/server/routes/assistant.js) y [`src/components/AssistantSearch.jsx`](tanke/src/components/AssistantSearch.jsx).
 
 ## Arranque local
 
@@ -80,4 +98,4 @@ npm test
 
 ## Autor
 
-[Javi Páez](https://www.linkedin.com/in/javi-paez-42b5a8368/) · [javistudio.dev](https://javistudio.dev)
+[Javier Páez](https://www.linkedin.com/in/javipaez/) · [portfolio](https://portfolio.javistudio.dev) · [javistudio.dev](https://javistudio.dev)
