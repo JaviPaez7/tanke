@@ -154,6 +154,31 @@ describe("asistente de búsqueda", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
+  // Caso real del 16/12/2026: Claude metió el destino ("Santa Catalina") en el
+  // texto y, con el GPS a 8 km, la lista salió vacía.
+  it("le dice a Claude que aún no busca por ruta y que el destino no es un filtro", async () => {
+    const create = fakeClient({
+      ...empty,
+      nearMe: true,
+      sortBy: "distance",
+      reply: "Aún no busco por ruta: te enseño las más cercanas a ti.",
+    });
+
+    const result = await interpretQuery("gasolinera de camino de donde estoy a santa catalina");
+
+    const { system } = create.mock.calls[0][0];
+    expect(system).toContain("todavía no busca gasolineras a lo largo de una ruta");
+    expect(system).toContain("El destino no va en ningún filtro");
+    expect(system).toMatch(/- search: .*Nunca un barrio ni el destino de un viaje/);
+    expect(result.filters).toMatchObject({
+      province: null,
+      municipality: null,
+      search: "",
+      nearMe: true,
+      sortBy: "distance",
+    });
+  });
+
   it("si Claude rechaza la petición no aplica filtros", async () => {
     fakeClient({}, { stop_reason: "refusal" });
     const result = await interpretQuery("algo raro");
