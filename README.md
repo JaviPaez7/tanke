@@ -4,9 +4,9 @@ Encuentra las gasolineras más baratas de España según combustible, depósito 
 
 **En vivo:** [tanke.javistudio.dev](https://tanke.javistudio.dev)
 
-| Buscador con IA y filtros | Mapa con los precios |
+| Búsqueda con IA: «diésel barato en Telde» rellena los filtros | Mapa con los precios |
 |---|---|
-| ![Buscador de Tanke: búsqueda en lenguaje natural y filtros](docs/screenshots/buscador.webp) | ![Mapa de gasolineras de Las Palmas con sus precios](docs/screenshots/mapa.webp) |
+| ![Tanke tras pedir «diésel barato en Telde»: Claude responde y deja puestos Diésel, Las Palmas y Telde](docs/screenshots/buscador.webp) | ![Mapa de gasolineras de Las Palmas con sus precios](docs/screenshots/mapa.webp) |
 
 ## Características
 
