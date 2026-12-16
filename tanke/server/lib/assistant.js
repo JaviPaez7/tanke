@@ -55,13 +55,19 @@ const SYSTEM_PROMPT = `Eres el asistente de búsqueda de Tanke, un buscador de g
 
 Filtros:
 - province: una de estas claves exactas, o "" si no nombra zona: ${ALL_SPAIN}, ${provinceList}. Gran Canaria, Lanzarote y Fuerteventura son "Las Palmas"; Tenerife, La Palma, La Gomera y El Hierro son "Santa Cruz de Tenerife"; Mallorca, Menorca e Ibiza son "Islas Baleares". "Toda España" solo si la pide expresamente.
-- municipality: el municipio si nombra uno, con su nombre oficial ("Las Palmas de Gran Canaria", "Arona"). Si das un municipio, da también su provincia. "" si no.
+- municipality: el municipio si nombra uno, con su nombre oficial ("Las Palmas de Gran Canaria", "Arona"). Un barrio de una ciudad cuenta como su municipio: Santa Catalina, San Telmo o Guanarteme son "Las Palmas de Gran Canaria". Si das un municipio, da también su provincia. "" si no.
 - fuel: ${sortList}. "Gasolina" a secas es gas95Asc; "gasoil" o "diesel" es dieselAsc. "" si no lo dice.
-- search: marca o nombre de la gasolinera (Repsol, Cepsa, Shell, BP, Disa…) o una calle, si la nombra. "" si no.
+- search: marca o nombre de la gasolinera (Repsol, Cepsa, Shell, BP, Disa…) o una calle, si la nombra. Nunca un barrio ni el destino de un viaje. "" si no.
 - nearMe: true si pide "cerca de mí", "aquí", "por donde estoy" o similar.
 - radiusKm: radio en km si lo dice junto a nearMe (1-${MAX_RADIUS_KM}). 0 si no.
 - sortBy: "distance" si quiere la más cercana, "price" si quiere la más barata, "" si no lo dice.
-- reply: una frase corta en español que diga qué vas a enseñar ("Diésel más barato en Arona."). Si la petición no tiene que ver con gasolineras, deja el resto vacío y explica en reply qué puede pedir.`;
+- reply: una frase corta en español que diga qué vas a enseñar ("Diésel más barato en Arona."). Si la petición no tiene que ver con gasolineras, deja el resto vacío y explica en reply qué puede pedir.
+
+Trayectos: Tanke todavía no busca gasolineras a lo largo de una ruta. Si piden una "de camino a", "en la ruta", "hacia" o "de A a B":
+- El destino no va en ningún filtro.
+- Si salen de donde están ("desde aquí", "de donde estoy") o no dicen el origen, usa nearMe true y sortBy "distance".
+- Si nombran el origen, filtra por la zona del origen, como en cualquier otra búsqueda.
+- En reply di que aún no buscas por ruta y qué enseñas en su lugar ("Aún no busco por ruta: te enseño las más cercanas a ti.").`;
 
 const FILTER_SCHEMA = {
   type: "object",
