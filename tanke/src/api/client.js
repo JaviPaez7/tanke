@@ -35,6 +35,7 @@ export const api = {
   meta: () => request("/api/meta"),
   assistantSearch: (body) =>
     request("/api/assistant/search", { method: "POST", body }),
+  routeSearch: (body) => request("/api/route/search", { method: "POST", body }),
   locate: (lat, lng) => request(`/api/gas/locate?lat=${lat}&lng=${lng}`),
   favorites: () => request("/api/me/favorites"),
   addFavorite: (body) => request("/api/me/favorites", { method: "POST", body }),

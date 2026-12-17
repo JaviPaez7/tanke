@@ -51,6 +51,11 @@ services:
       # Es de pago: el tope de gasto real se pone en la Console de Anthropic.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ASSISTANT_DAILY_LIMIT: ${ASSISTANT_DAILY_LIMIT:-1000}
+      # Busqueda por ruta (OpenRouteService, plan gratuito con clave). Sin
+      # clave no aparece. ORS_API_BASE vacia = api.heigit.org.
+      ORS_API_KEY: ${ORS_API_KEY:-}
+      ORS_API_BASE: ${ORS_API_BASE:-}
+      ROUTE_DAILY_LIMIT: ${ROUTE_DAILY_LIMIT:-1000}
     # Sin esto Docker no sabia si la app seguia viva: un proceso Node colgado
     # se quedaba en "Up" y Traefik le seguia mandando trafico. La imagen es
     # node-slim, asi que la sonda va con el propio node en vez de curl.

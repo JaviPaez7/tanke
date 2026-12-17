@@ -15,6 +15,7 @@ Encuentra las gasolineras más baratas de España según combustible, depósito 
 - Ordenar por Gasolina 95/98, Diésel / Diésel+, GLP
 - Estimación de coste y ahorro según litros del depósito
 - GPS + radio (km); ordenar por precio o distancia
+- Gasolineras en tu ruta: de tu posición o de un lugar a un destino, con la distancia máxima al trayecto (0,5-5 km) y orden por precio o por desvío; también desde el asistente («gasolinera en mi ruta de San Telmo a Santa Catalina») ([detalle](#búsqueda-por-ruta))
 - Al activar el GPS la provincia se ajusta sola a donde estás, no a la guardada
 - Vista lista y mapa (Leaflet)
 - Modo oscuro; preferencias de búsqueda en `localStorage`
@@ -37,6 +38,7 @@ Encuentra las gasolineras más baratas de España según combustible, depósito 
 | BD | PostgreSQL 16 · Prisma |
 | Datos | API pública de carburantes (Ministerio) |
 | IA | Claude Haiku 5.5 (SDK de Anthropic) con salida estructurada |
+| Rutas | OpenRouteService (HeiGIT): lugares y ruta en coche |
 | Infra | Docker · Traefik · GHCR · VPS Hetzner |
 
 La app vive en [`tanke/`](./tanke/). El proxy evita CORS y el 403 del origen gubernamental.
@@ -52,6 +54,18 @@ El cuadro «Pide lo que buscas» convierte una frase en los filtros que ya tiene
 - **Pruebas.** `server/lib/__tests__/assistant.test.js` cubre la validación de la respuesta, la caché, el caso sin clave y la ruta HTTP, con el cliente de Claude simulado.
 
 Código: [`server/lib/assistant.js`](tanke/server/lib/assistant.js), [`server/routes/assistant.js`](tanke/server/routes/assistant.js) y [`src/components/AssistantSearch.jsx`](tanke/src/components/AssistantSearch.jsx).
+
+## Búsqueda por ruta
+
+El botón «Ruta» (o una frase de trayecto en el asistente) enseña las gasolineras que quedan de camino, en la lista y en el mapa con el trazado dibujado.
+
+- **Servidor.** `POST /api/route/search` busca el origen y el destino (solo en España), pide la ruta en coche a OpenRouteService y mide la distancia de cada gasolinera al trazado. Devuelve las que quedan a menos de 5 km con su distancia a la ruta y a qué altura del viaje están; el navegador filtra por la distancia elegida y ordena por precio o por desvío.
+- **Lugares repetidos.** Hay una Santa Catalina en Las Palmas y otra en Palma: el origen se busca cerca de la provincia elegida y el destino cerca del origen. El asistente añade el municipio a los barrios.
+- **Proveedor.** OpenRouteService de HeiGIT, plan gratuito con clave (2.000 rutas y 3.000 búsquedas de lugar al día, uso comercial permitido). Se descartaron CartoCiudad (ignora los sentidos de circulación), el servidor de demostración de OSRM (no admite producción) y un OSRM propio (no cabe en la memoria del VPS).
+- **Coste acotado.** 10 búsquedas por minuto por IP, caché de lugares (7 días) y de rutas (24 h) y un tope diario (`ROUTE_DAILY_LIMIT`, 1.000 por defecto).
+- **Opcional.** Sin `ORS_API_KEY` el botón no aparece y el asistente responde que aún no busca por ruta.
+
+Código: [`server/lib/routeSearch.js`](tanke/server/lib/routeSearch.js), [`server/lib/openroute.js`](tanke/server/lib/openroute.js), [`server/lib/routeGeometry.js`](tanke/server/lib/routeGeometry.js) y [`src/components/RoutePanel.jsx`](tanke/src/components/RoutePanel.jsx).
 
 ## Arranque local
 

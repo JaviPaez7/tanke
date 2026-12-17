@@ -50,3 +50,32 @@ export const UsersIcon = makeIcon(ICON_PATHS.users, "UsersIcon");
 export const SyncIcon = makeIcon(ICON_PATHS.arrowsClockwise, "SyncIcon");
 export const GridIcon = makeIcon(ICON_PATHS.squaresFour, "GridIcon");
 export const HouseIcon = makeIcon(ICON_PATHS.house, "HouseIcon");
+
+// "Ruta": dos puntos unidos por un camino. Es de trazo y no de relleno como
+// los de Phosphor, así que no pasa por makeIcon.
+function makeRouteIcon() {
+  function Icon({ className = "w-4 h-4 shrink-0", ...rest }) {
+    return (
+      <svg
+        viewBox="0 0 256 256"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="16"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        focusable="false"
+        className={className}
+        {...rest}
+      >
+        <circle cx="64" cy="200" r="24" />
+        <circle cx="192" cy="56" r="24" />
+        <path d="M88,200h80a36,36,0,0,0,0-72H88a36,36,0,0,1,0-72h80" />
+      </svg>
+    );
+  }
+  Icon.displayName = "RouteIcon";
+  return Icon;
+}
+
+export const RouteIcon = makeRouteIcon();

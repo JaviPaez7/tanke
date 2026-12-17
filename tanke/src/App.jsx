@@ -16,12 +16,14 @@ import {
   ListIcon,
   MapIcon,
   MapPinIcon,
+  RouteIcon,
   TagIcon,
   XIcon,
 } from "./icons";
 import { ICON_PATHS } from "./iconPaths";
 import { AppChrome } from "./components/AppChrome";
 import { AssistantSearch } from "./components/AssistantSearch";
+import { RoutePanel } from "./components/RoutePanel";
 import { PriceTag } from "./components/PriceTag";
 import { StationCard } from "./components/StationCard";
 import { useMapMarkerCap } from "./hooks/useMapMarkerCap";
@@ -33,6 +35,8 @@ import { StationListSkeleton } from "./components/StationSkeleton";
 import { PRICE_FIELD_BY_SORT } from "./lib/stationPricing";
 import { fuelLabel } from "./data/fuels";
 import { emptyResultsMessage, zoneLabel } from "./lib/emptyResults";
+import { getPosition, routeLocationError } from "./lib/geolocation";
+import { readRouteKm, stationsWithinRoute } from "./lib/routeResults";
 
 // El mapa se carga solo cuando se pide esa vista: Leaflet y su CSS son el
 // bloque más pesado del proyecto y la mayoría de visitas no salen de la lista.
@@ -81,6 +85,22 @@ function readInitialSort() {
   return PRICE_FIELD_BY_SORT[saved] ? saved : "gas95Asc";
 }
 
+// Con la copia guardada en BD el dato puede tener días: la fecha evita que
+// alguien reposte creyendo que el precio es de hoy.
+function staleMessage(fetchedAt) {
+  const when = fetchedAt
+    ? new Intl.DateTimeFormat("es-ES", {
+        day: "numeric",
+        month: "long",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(new Date(fetchedAt))
+    : "";
+  return when
+    ? `El Ministerio no responde ahora mismo. Te enseñamos los precios del ${when}.`
+    : "El Ministerio no responde ahora mismo. Te enseñamos los últimos precios que pudimos leer.";
+}
+
 function App() {
   const [selectedProvince, setSelectedProvince] = useState(readInitialProvince);
 
@@ -120,6 +140,24 @@ function App() {
   const [searchRadius, setSearchRadius] = useState(
     () => Number(localStorage.getItem("tanke_radius")) || 20,
   );
+  // Qué piezas opcionales tiene el servidor (/api/meta): el asistente de IA y
+  // la búsqueda por ruta necesitan cada una su clave.
+  const [features, setFeatures] = useState({ assistant: false, routes: false });
+  // Búsqueda por ruta. `routeQuery` es lo pedido (rellena el formulario) y
+  // `routeData` la respuesta del servidor: con ruta, la lista son las
+  // gasolineras del trayecto y no la provincia ni el radio del GPS.
+  const [routeOpen, setRouteOpen] = useState(false);
+  const [routeQuery, setRouteQuery] = useState(null);
+  const [routeData, setRouteData] = useState(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState("");
+  // Cambia cuando el asistente propone un trayecto: el formulario se vuelve a
+  // montar con sus valores. Si cambiara con cada búsqueda, el formulario se
+  // desmontaría antes de poder enseñar su propio error.
+  const [routeFormKey, setRouteFormKey] = useState(0);
+  const [routeMaxKm, setRouteMaxKm] = useState(() =>
+    readRouteKm(localStorage.getItem("tanke_route_km")),
+  );
   const [isDark, setIsDark] = useState(() => {
     const saved = localStorage.getItem("tanke_dark");
     return saved === "true";
@@ -138,6 +176,21 @@ function App() {
 
     localStorage.setItem("tanke_dark", isDark);
   }, [isDark]);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .meta()
+      .then((meta) => {
+        if (alive) {
+          setFeatures({ assistant: Boolean(meta.assistant), routes: Boolean(meta.routes) });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Contador de peticiones: si el usuario cambia de provincia rápido, la
   // respuesta que llega tarde debe descartarse en vez de pisar a la nueva.
@@ -167,23 +220,7 @@ function App() {
       } else {
         const sortedData = [...data].sort((a, b) => a.price95 - b.price95);
         setAllStationsInProvince(sortedData);
-        if (stale) {
-          // Con la copia guardada en BD el dato puede tener días: la fecha
-          // evita que alguien reposte creyendo que el precio es de hoy.
-          const when = fetchedAt
-            ? new Intl.DateTimeFormat("es-ES", {
-                day: "numeric",
-                month: "long",
-                hour: "2-digit",
-                minute: "2-digit",
-              }).format(new Date(fetchedAt))
-            : "";
-          setStaleNotice(
-            when
-              ? `El Ministerio no responde ahora mismo. Te enseñamos los precios del ${when}.`
-              : "El Ministerio no responde ahora mismo. Te enseñamos los últimos precios que pudimos leer.",
-          );
-        }
+        if (stale) setStaleNotice(staleMessage(fetchedAt));
       }
     } catch (err) {
       console.error(err);
@@ -245,7 +282,63 @@ function App() {
 
   const handleProvinceChange = (e) => {
     setLocationNotice("");
+    closeRoute();
     applyProvince(e.target.value);
+  };
+
+  // Mismo patrón que lastRequestRef: una ruta que llega tarde (o después de
+  // cerrar el panel) no debe pisar lo que hay en pantalla.
+  const routeRequestRef = useRef(0);
+
+  const closeRoute = () => {
+    routeRequestRef.current += 1;
+    setRouteOpen(false);
+    setRouteQuery(null);
+    setRouteData(null);
+    setRouteLoading(false);
+    setRouteError("");
+  };
+
+  // `query`: { fromMe, from, to }. La piden el panel y el asistente; el error,
+  // si lo hay, lo enseña el panel.
+  const runRouteSearch = async (query) => {
+    const requestId = ++routeRequestRef.current;
+    setRouteOpen(true);
+    setRouteQuery(query);
+    setRouteData(null);
+    setRouteLoading(true);
+    setRouteError("");
+    setGeoError(null);
+
+    let error = "";
+    try {
+      let from = { place: query.from };
+      if (query.fromMe) {
+        try {
+          from = await getPosition();
+        } catch (geoErr) {
+          error = routeLocationError(geoErr);
+        }
+      }
+      if (!error) {
+        const data = await api.routeSearch({
+          from,
+          to: { place: query.to },
+          province: selectedProvince,
+        });
+        if (requestId !== routeRequestRef.current) return;
+        setRouteData(data);
+        // El trayecto manda: el radio de "cerca de mí" ya no pinta nada.
+        setUserLocation(null);
+        setLocationNotice("");
+      }
+    } catch (err) {
+      error = err.message || "No hemos podido calcular la ruta.";
+    }
+
+    if (requestId !== routeRequestRef.current) return;
+    setRouteLoading(false);
+    setRouteError(error);
   };
 
   const municipalityList = [
@@ -258,10 +351,15 @@ function App() {
   // instante la lista con el orden anterior). Con useMemo se calcula en el mismo
   // render.
   const { stations, currentAverage, matchesBeforeFuel } = useMemo(() => {
-    if (allStationsInProvince.length === 0) {
+    // Con ruta, la base son las gasolineras del trayecto (pueden ser de varias
+    // provincias) que no se apartan más de lo elegido.
+    const base = routeData
+      ? stationsWithinRoute(routeData.stations, routeMaxKm)
+      : allStationsInProvince;
+    if (base.length === 0) {
       return { stations: [], currentAverage: 0, matchesBeforeFuel: 0 };
     }
-    let result = [...allStationsInProvince];
+    let result = [...base];
 
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
@@ -273,7 +371,9 @@ function App() {
       );
     }
 
-    if (userLocation) {
+    if (routeData) {
+      // La ruta ya es la zona: ni radio ni municipio.
+    } else if (userLocation) {
       result = result.map((s) => ({
         ...s,
         distance: calculateDistance(
@@ -304,6 +404,8 @@ function App() {
     result = result.filter((station) => station[currentField] > 0);
 
     result.sort((a, b) => {
+      // "Menos desvío": la que menos se aparta del trayecto.
+      if (routeData && gpsSort === "distance") return a.routeKm - b.routeKm;
       if (userLocation && gpsSort === "distance") {
         if (a.distance === undefined) return 1;
         if (b.distance === undefined) return -1;
@@ -341,6 +443,8 @@ function App() {
     searchTerm,
     gpsSort,
     searchRadius,
+    routeData,
+    routeMaxKm,
   ]);
 
   // El límite es una preferencia del usuario, no estado de la búsqueda: al
@@ -354,6 +458,7 @@ function App() {
   // `onLocated` deja que el asistente aplique lo suyo cuando el GPS ya ha
   // fijado la zona: antes se perdía porque aquí se vacía la búsqueda.
   const handleNearMe = (onLocated) => {
+    closeRoute();
     setLoading(true);
     setGeoError(null);
     setLocationNotice("");
@@ -432,6 +537,18 @@ function App() {
     }
     if (filters.sortBy) setGpsSort(filters.sortBy);
 
+    if (filters.route) {
+      if (filters.radiusKm) {
+        const km = readRouteKm(filters.radiusKm);
+        setRouteMaxKm(km);
+        localStorage.setItem("tanke_route_km", km);
+      }
+      setSearchTerm(filters.search || "");
+      setRouteFormKey((key) => key + 1);
+      await runRouteSearch(filters.route);
+      return;
+    }
+
     if (filters.nearMe) {
       if (filters.radiusKm) {
         setSearchRadius(filters.radiusKm);
@@ -442,6 +559,8 @@ function App() {
     }
 
     const zoneGiven = Boolean(filters.province || filters.municipality);
+    // Otra zona deja la ruta; otro combustible o una marca, no.
+    if (zoneGiven) closeRoute();
     if (zoneGiven && userLocation) {
       setUserLocation(null);
       setLocationNotice("");
@@ -470,19 +589,32 @@ function App() {
     sortType,
     gpsSort,
     userLocation ? searchRadius : "",
+    routeData
+      ? `${routeData.route.from.lat},${routeData.route.to.lat},${routeMaxKm}`
+      : "",
   ].join("|");
 
   const emptyMessage = emptyResultsMessage({
     searchTerm,
     fuelLabel: fuelLabel(PRICE_FIELD_BY_SORT[sortType]),
     fuelIsCause: matchesBeforeFuel > 0,
+    onRoute: Boolean(routeData),
     zone: zoneLabel({
+      routeMaxKm: routeData ? routeMaxKm : null,
       userLocation,
       searchRadius,
       selectedMunicipality,
       selectedProvince,
     }),
   });
+
+  // Las gasolineras de una ruta pueden venir de varias provincias, cada una
+  // con su copia: el aviso de precios atrasados es el de la ruta.
+  const shownStaleNotice = routeData
+    ? routeData.stale
+      ? staleMessage(routeData.fetchedAt)
+      : ""
+    : staleNotice;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-800 dark:text-slate-100 pb-20 transition-colors duration-500">
@@ -535,6 +667,8 @@ function App() {
       <main className="max-w-7xl mx-auto px-4 -mt-8 relative z-20">
         <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-xl border border-white/50 dark:border-slate-800 mb-8 p-4 md:p-6 transition-colors duration-300">
           <AssistantSearch
+            enabled={features.assistant}
+            routes={features.routes}
             currentProvince={selectedProvince}
             onApply={applyAssistantFilters}
           />
@@ -572,6 +706,21 @@ function App() {
                     <XIcon className="w-3 h-3 shrink-0" />
                   </button>
                 </div>
+              )}
+              {features.routes && (
+                <button
+                  type="button"
+                  aria-pressed={routeOpen}
+                  onClick={() => (routeOpen ? closeRoute() : setRouteOpen(true))}
+                  className={`flex-1 min-w-max lg:flex-none px-4 lg:px-5 whitespace-nowrap rounded-xl font-bold text-sm transition-colors flex items-center justify-center gap-2 h-12 border ${
+                    routeOpen
+                      ? "bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-700"
+                  }`}
+                >
+                  <RouteIcon className="w-4 h-4 shrink-0" />
+                  Ruta
+                </button>
               )}
               {/* Selector Lista | Mapa. Antes era un único botón gris "Ver
                   mapa" que se confundía con el fondo: en la evaluación un
@@ -716,6 +865,25 @@ function App() {
             </div>
           )}
 
+          {routeOpen && (
+            <RoutePanel
+              key={routeFormKey}
+              query={routeQuery}
+              result={routeData?.route}
+              error={routeError}
+              loading={routeLoading}
+              maxKm={routeMaxKm}
+              onMaxKmChange={(km) => {
+                setRouteMaxKm(km);
+                localStorage.setItem("tanke_route_km", km);
+              }}
+              sort={gpsSort}
+              onSortChange={setGpsSort}
+              onSearch={runRouteSearch}
+              onClose={closeRoute}
+            />
+          )}
+
           {/* AVISO DE GPS: antes geoError se guardaba pero no se mostraba, así
               que al denegar el permiso no pasaba nada visible. */}
           {geoError && !userLocation && (
@@ -814,6 +982,7 @@ function App() {
                 value={selectedMunicipality}
                 disabled={!selectedProvince}
                 onChange={(e) => {
+                  closeRoute();
                   setSelectedMunicipality(e.target.value);
                   localStorage.setItem("tanke_municipality", e.target.value);
                 }}
@@ -849,16 +1018,16 @@ function App() {
 
         {/* Los precios son buenos, solo que no son de hace un minuto. Decirlo
             es mejor que enseñarlos como si acabaran de leerse. */}
-        {staleNotice && stations.length > 0 && (
+        {shownStaleNotice && stations.length > 0 && (
           <div
             className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
             role="status"
           >
-            {staleNotice}
+            {shownStaleNotice}
           </div>
         )}
 
-        {!loading && !errorMsg && stations.length === 0 && (
+        {!loading && !routeLoading && !errorMsg && stations.length === 0 && (
           <div
             className="mb-4 rounded-2xl border border-slate-200 bg-white px-5 py-6 text-center dark:border-slate-800 dark:bg-slate-900"
             role="status"
@@ -873,7 +1042,7 @@ function App() {
         )}
 
         {/* CONTENIDO (MAPA O LISTA) */}
-        {loading ? (
+        {loading || routeLoading ? (
           <StationListSkeleton
             count={Math.min(pageSize, 6)}
             withTank={tankSize > 0}
@@ -936,9 +1105,11 @@ function App() {
               activo) para que nadie crea que el mapa está incompleto. */}
           {stations.length > mapMarkerLimit && (
             <p className="mb-3 px-1 text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
-              Mostrando en el mapa las {mapMarkerLimit} más baratas de{" "}
-              {formatCount(stations.length)}. Ajusta el filtro de zona
-              para afinar.
+              Mostrando en el mapa las {mapMarkerLimit} primeras de{" "}
+              {formatCount(stations.length)} en el orden elegido.{" "}
+              {routeData
+                ? "Reduce la distancia a la ruta para afinar."
+                : "Ajusta el filtro de zona para afinar."}
             </p>
           )}
           <Suspense
@@ -956,6 +1127,7 @@ function App() {
               isDark={isDark}
               userLocation={userLocation}
               searchRadius={searchRadius}
+              route={routeData?.route}
               currentAverage={currentAverage}
               getPriceForStation={getPriceForStation}
             />

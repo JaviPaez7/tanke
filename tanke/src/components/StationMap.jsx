@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Circle, MapContainer, Marker, Popup, useMap } from "react-leaflet";
+import {
+  Circle,
+  CircleMarker,
+  MapContainer,
+  Marker,
+  Polyline,
+  Popup,
+  useMap,
+} from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
@@ -126,7 +134,7 @@ const FIT_DELAY_MS = 350;
 // Encuadra las gasolineras que se pintan. Antes se centraba en la primera de
 // la lista a zoom 10: al filtrar por un municipio el mapa seguía mostrando
 // media isla y las estaciones quedaban en una esquina, o fuera.
-function FitToStations({ stations, userLocation }) {
+function FitToStations({ stations, userLocation, route }) {
   const map = useMap();
   const appliedKey = useRef(null);
 
@@ -134,6 +142,8 @@ function FitToStations({ stations, userLocation }) {
     const points = stations
       .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng))
       .map((s) => [s.lat, s.lng]);
+    // Con ruta se encuadra el trayecto entero aunque no haya gasolineras.
+    if (route) points.push(...route.points);
     // Sin resultados el mapa se queda donde está: volar a ninguna parte
     // desorienta más que no moverse.
     if (points.length === 0) return;
@@ -161,9 +171,49 @@ function FitToStations({ stations, userLocation }) {
       else map.flyToBounds(bounds, { ...FIT_OPTIONS, duration: 0.8 });
     }, FIT_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [stations, userLocation, map]);
+  }, [stations, userLocation, route, map]);
 
   return null;
+}
+
+// La licencia de openrouteservice pide citarlo junto a la ruta dibujada.
+const ROUTE_ATTRIBUTION =
+  'Ruta: <a href="https://openrouteservice.org" target="_blank" rel="noopener">openrouteservice</a> by HeiGIT';
+
+function RouteLayer({ route }) {
+  const map = useMap();
+
+  useEffect(() => {
+    map.attributionControl?.addAttribution(ROUTE_ATTRIBUTION);
+    return () => map.attributionControl?.removeAttribution(ROUTE_ATTRIBUTION);
+  }, [map]);
+
+  return (
+    <>
+      <Polyline
+        positions={route.points}
+        pathOptions={{ color: "#4f46e5", weight: 5, opacity: 0.75 }}
+      />
+      <CircleMarker
+        center={[route.from.lat, route.from.lng]}
+        radius={8}
+        pathOptions={{ color: "#ffffff", weight: 3, fillColor: "#16a34a", fillOpacity: 1 }}
+      >
+        <Popup>
+          <span className="font-bold">Salida:</span> {route.from.label}
+        </Popup>
+      </CircleMarker>
+      <CircleMarker
+        center={[route.to.lat, route.to.lng]}
+        radius={8}
+        pathOptions={{ color: "#ffffff", weight: 3, fillColor: "#dc2626", fillOpacity: 1 }}
+      >
+        <Popup>
+          <span className="font-bold">Destino:</span> {route.to.label}
+        </Popup>
+      </CircleMarker>
+    </>
+  );
 }
 
 export default function StationMap({
@@ -172,6 +222,7 @@ export default function StationMap({
   isDark,
   userLocation,
   searchRadius,
+  route,
   currentAverage,
   getPriceForStation,
 }) {
@@ -201,7 +252,10 @@ export default function StationMap({
         <FitToStations
           stations={visibleStations}
           userLocation={userLocation}
+          route={route}
         />
+
+        {route && <RouteLayer route={route} />}
 
         {userLocation && (
           <>
