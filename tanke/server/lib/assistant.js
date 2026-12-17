@@ -1,5 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { provinceDisplay, provinceIds } from "../../seo/provinces.js";
+import { isRoutingEnabled } from "./openroute.js";
+import { MAX_CORRIDOR_KM, MAX_PLACE_LENGTH } from "./routeSearch.js";
 import { fetchStationsCached } from "./stations.js";
 
 /**
@@ -51,7 +53,7 @@ const sortList = Object.entries(ASSISTANT_SORTS)
   .map(([id, label]) => `${id} = ${label}`)
   .join("; ");
 
-const SYSTEM_PROMPT = `Eres el asistente de búsqueda de Tanke, un buscador de gasolineras baratas en España. Conviertes lo que pide la persona en los filtros del buscador. No conoces precios ni estaciones: solo rellenas los filtros.
+const BASE_PROMPT = `Eres el asistente de búsqueda de Tanke, un buscador de gasolineras baratas en España. Conviertes lo que pide la persona en los filtros del buscador. No conoces precios ni estaciones: solo rellenas los filtros.
 
 Filtros:
 - province: una de estas claves exactas, o "" si no nombra zona: ${ALL_SPAIN}, ${provinceList}. Gran Canaria, Lanzarote y Fuerteventura son "Las Palmas"; Tenerife, La Palma, La Gomera y El Hierro son "Santa Cruz de Tenerife"; Mallorca, Menorca e Ibiza son "Islas Baleares". "Toda España" solo si la pide expresamente.
@@ -61,38 +63,59 @@ Filtros:
 - nearMe: true si pide "cerca de mí", "aquí", "por donde estoy" o similar.
 - radiusKm: radio en km si lo dice junto a nearMe (1-${MAX_RADIUS_KM}). 0 si no.
 - sortBy: "distance" si quiere la más cercana, "price" si quiere la más barata, "" si no lo dice.
-- reply: una frase corta en español que diga qué vas a enseñar ("Diésel más barato en Arona."). Si la petición no tiene que ver con gasolineras, deja el resto vacío y explica en reply qué puede pedir.
+- reply: una frase corta en español que diga qué vas a enseñar ("Diésel más barato en Arona."). Si la petición no tiene que ver con gasolineras, deja el resto vacío y explica en reply qué puede pedir.`;
 
-Trayectos: Tanke todavía no busca gasolineras a lo largo de una ruta. Si piden una "de camino a", "en la ruta", "hacia" o "de A a B":
+// Con OpenRouteService configurado el asistente entiende trayectos ("de San
+// Telmo a Santa Catalina"); sin él, contesta que aún no busca por ruta y
+// enseña lo más cercano. Solo rellena origen y destino: buscar los lugares y
+// la ruta lo hace /api/route/search, porque "desde donde estoy" necesita el
+// GPS del navegador.
+const ROUTES_ON = `Trayectos: si pide gasolineras "de camino a", "en la ruta", "hacia", "yendo a" o "de A a B":
+- routeTo: el destino. Si es un barrio, una calle o un nombre que se repite en España, añade su municipio: "Santa Catalina, Las Palmas de Gran Canaria", "Parque San Telmo, Las Palmas de Gran Canaria". Una ciudad va sola: "Valencia".
+- routeFrom: el origen, con el mismo criterio, si lo nombra. "" si sale de donde está o no dice el origen.
+- routeFromMe: true si sale de donde está ("desde aquí", "de donde estoy", "mi ruta a…") o no dice el origen; false si lo nombra.
+- En un trayecto province, municipality y nearMe van vacíos (""/false). search solo si nombra una marca ("Repsol en mi ruta a Valencia").
+- radiusKm: la distancia máxima a la ruta si la dice (1-${MAX_CORRIDOR_KM}). 0 si no.
+- sortBy: "distance" si quiere la que menos se desvía, "price" si quiere la más barata, "" si no lo dice.
+- reply: qué vas a enseñar ("Gasolineras en tu ruta de San Telmo a Santa Catalina.").
+Si no es un trayecto, routeTo y routeFrom van "" y routeFromMe false.`;
+
+const ROUTES_OFF = `Trayectos: Tanke todavía no busca gasolineras a lo largo de una ruta. Si piden una "de camino a", "en la ruta", "hacia" o "de A a B":
 - El destino no va en ningún filtro.
 - Si salen de donde están ("desde aquí", "de donde estoy") o no dicen el origen, usa nearMe true y sortBy "distance".
 - Si nombran el origen, filtra por la zona del origen, como en cualquier otra búsqueda.
 - En reply di que aún no buscas por ruta y qué enseñas en su lugar ("Aún no busco por ruta: te enseño las más cercanas a ti.").`;
 
-const FILTER_SCHEMA = {
-  type: "object",
-  properties: {
-    province: { type: "string", enum: ["", ALL_SPAIN, ...Object.keys(provinceIds)] },
-    municipality: { type: "string" },
-    fuel: { type: "string", enum: ["", ...Object.keys(ASSISTANT_SORTS)] },
-    search: { type: "string" },
-    nearMe: { type: "boolean" },
-    radiusKm: { type: "integer" },
-    sortBy: { type: "string", enum: ["", "price", "distance"] },
-    reply: { type: "string" },
-  },
-  required: [
-    "province",
-    "municipality",
-    "fuel",
-    "search",
-    "nearMe",
-    "radiusKm",
-    "sortBy",
-    "reply",
-  ],
-  additionalProperties: false,
+export function buildSystemPrompt({ routes = isRoutingEnabled() } = {}) {
+  return `${BASE_PROMPT}\n\n${routes ? ROUTES_ON : ROUTES_OFF}`;
+}
+
+const FILTERS = {
+  province: { type: "string", enum: ["", ALL_SPAIN, ...Object.keys(provinceIds)] },
+  municipality: { type: "string" },
+  fuel: { type: "string", enum: ["", ...Object.keys(ASSISTANT_SORTS)] },
+  search: { type: "string" },
+  nearMe: { type: "boolean" },
+  radiusKm: { type: "integer" },
+  sortBy: { type: "string", enum: ["", "price", "distance"] },
+  reply: { type: "string" },
 };
+
+const ROUTE_FILTERS = {
+  routeFrom: { type: "string" },
+  routeFromMe: { type: "boolean" },
+  routeTo: { type: "string" },
+};
+
+export function buildFilterSchema({ routes = isRoutingEnabled() } = {}) {
+  const properties = routes ? { ...FILTERS, ...ROUTE_FILTERS } : FILTERS;
+  return {
+    type: "object",
+    properties,
+    required: Object.keys(properties),
+    additionalProperties: false,
+  };
+}
 
 let client = null;
 function getClient() {
@@ -163,7 +186,10 @@ function asText(value, max) {
  * filtros solo pueden tomar valores que el buscador entiende. `null` significa
  * "no tocar ese filtro".
  */
-export async function sanitizeFilters(raw, { currentProvince } = {}) {
+export async function sanitizeFilters(
+  raw,
+  { currentProvince, routes = isRoutingEnabled() } = {},
+) {
   const province =
     raw?.province === ALL_SPAIN || provinceIds[raw?.province] ? raw.province : null;
   const fuel = ASSISTANT_SORTS[raw?.fuel] ? raw.fuel : null;
@@ -174,6 +200,28 @@ export async function sanitizeFilters(raw, { currentProvince } = {}) {
     Number.isInteger(radius) && radius >= 1 && radius <= MAX_RADIUS_KM ? radius : null;
   let search = asText(raw?.search, MAX_SEARCH_LENGTH);
   let municipality = null;
+
+  // Un trayecto necesita destino; sin origen se sale de donde estás. La zona,
+  // el municipio y "cerca de mí" no pintan nada: manda la ruta.
+  const routeTo = routes ? asText(raw?.routeTo, MAX_PLACE_LENGTH) : "";
+  if (routeTo) {
+    const routeFrom = asText(raw?.routeFrom, MAX_PLACE_LENGTH);
+    // Por si Claude vuelve a meter el destino en el texto (16/12/2026).
+    if (search && normalizePlace(routeTo).includes(normalizePlace(search))) search = "";
+    return {
+      filters: {
+        province: null,
+        municipality: null,
+        fuel,
+        search,
+        nearMe: false,
+        radiusKm: radiusKm && radiusKm <= MAX_CORRIDOR_KM ? radiusKm : null,
+        sortBy,
+        route: { fromMe: !routeFrom, from: routeFrom, to: routeTo },
+      },
+      reply: asText(raw?.reply, MAX_REPLY_LENGTH),
+    };
+  }
 
   const wantedMunicipality = asText(raw?.municipality, MAX_SEARCH_LENGTH);
   const zone = province || currentProvince;
@@ -203,6 +251,7 @@ export async function sanitizeFilters(raw, { currentProvince } = {}) {
       nearMe,
       radiusKm: nearMe ? radiusKm : null,
       sortBy,
+      route: null,
     },
     reply: asText(raw?.reply, MAX_REPLY_LENGTH),
   };
@@ -226,7 +275,8 @@ export async function interpretQuery(query, { currentProvince } = {}) {
 
   const zone =
     currentProvince === ALL_SPAIN || provinceIds[currentProvince] ? currentProvince : "";
-  const key = `${zone}|${normalizePlace(query)}`;
+  const routes = isRoutingEnabled();
+  const key = `${routes ? "ruta" : ""}|${zone}|${normalizePlace(query)}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.result;
 
@@ -240,9 +290,9 @@ export async function interpretQuery(query, { currentProvince } = {}) {
     thinking: { type: "disabled" },
     output_config: {
       effort: "low",
-      format: { type: "json_schema", schema: FILTER_SCHEMA },
+      format: { type: "json_schema", schema: buildFilterSchema({ routes }) },
     },
-    system: SYSTEM_PROMPT,
+    system: buildSystemPrompt({ routes }),
     messages: [
       {
         role: "user",
@@ -253,7 +303,7 @@ export async function interpretQuery(query, { currentProvince } = {}) {
 
   const raw = readOutput(response);
   const result = raw
-    ? await sanitizeFilters(raw, { currentProvince: zone })
+    ? await sanitizeFilters(raw, { currentProvince: zone, routes })
     : {
         filters: null,
         reply: "No he sabido convertir eso en una búsqueda. Prueba con algo como «diésel barato en Telde».",

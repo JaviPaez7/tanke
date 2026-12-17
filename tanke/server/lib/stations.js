@@ -334,6 +334,7 @@ async function buildLocateIndex() {
       const lng = num(station["Longitud (WGS84)"]);
       if (!provinceId || !lat || !lng) continue;
       points.push({
+        id: String(station.IDEESS || ""),
         lat,
         lng,
         provinceId,
@@ -361,13 +362,26 @@ function getLocateIndex() {
       locatePending = null;
     });
 
-  return locatePending;
+  // Las estaciones no se mueven: si el Ministerio falla al renovar el índice,
+  // el de ayer sigue sirviendo para saber provincias.
+  return locateIndex
+    ? locatePending.catch(() => locateIndex)
+    : locatePending;
 }
 
 /** Se llama al arrancar para que el primer GPS del día no espere la descarga. */
 export async function warmLocateIndex() {
   const { points } = await getLocateIndex();
   return points.length;
+}
+
+/**
+ * Todas las estaciones de España, solo con id, coordenadas y provincia. La
+ * búsqueda por ruta lo usa para saber qué provincias cruza un trayecto.
+ */
+export async function stationPoints() {
+  const { points } = await getLocateIndex();
+  return points;
 }
 
 /**

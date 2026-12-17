@@ -1,3 +1,5 @@
+import { formatRouteKm } from "./routeResults.js";
+
 /**
  * Texto del aviso cuando la búsqueda se queda sin gasolineras.
  *
@@ -15,19 +17,22 @@ function readablePlace(name) {
 }
 
 export function zoneLabel({
+  routeMaxKm,
   userLocation,
   searchRadius,
   selectedMunicipality,
   selectedProvince,
 }) {
-  // Con GPS el radio manda sobre el selector de municipio (ver App.jsx).
+  // En una ruta manda la distancia al trayecto; con GPS, el radio. Los dos
+  // pasan por delante del selector de municipio (ver App.jsx).
+  if (routeMaxKm) return `a menos de ${formatRouteKm(routeMaxKm)} km de tu ruta`;
   if (userLocation) return `a menos de ${searchRadius} km de ti`;
   if (selectedMunicipality) return `en ${readablePlace(selectedMunicipality)}`;
   if (selectedProvince === "Toda España") return "en toda España";
   return `en ${selectedProvince}`;
 }
 
-export function emptyResultsMessage({ searchTerm, fuelLabel, fuelIsCause, zone }) {
+export function emptyResultsMessage({ searchTerm, fuelLabel, fuelIsCause, zone, onRoute = false }) {
   const term = searchTerm.trim();
   const fuel = fuelIsCause ? ` con ${fuelLabel}` : "";
   const match = term ? ` que coincidan con "${term}"` : "";
@@ -37,6 +42,8 @@ export function emptyResultsMessage({ searchTerm, fuelLabel, fuelIsCause, zone }
       ? "Prueba con otro combustible o cambia de zona."
       : term
         ? "Revisa lo que has escrito o busca en otra zona."
-        : "Prueba en otra zona.",
+        : onRoute
+          ? "Aumenta la distancia máxima a la ruta."
+          : "Prueba en otra zona.",
   };
 }

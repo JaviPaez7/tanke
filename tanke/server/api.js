@@ -8,6 +8,7 @@ import { registerAuthRoutes } from "./routes/auth.js";
 import { registerGasRoute } from "./routes/gas.js";
 import { registerMeRoutes } from "./routes/me.js";
 import { registerMetaRoutes } from "./routes/meta.js";
+import { registerRouteRoutes } from "./routes/route.js";
 
 export function mountApi(app) {
   app.use(cookieParser());
@@ -20,6 +21,7 @@ export function mountApi(app) {
   registerMeRoutes(app);
   registerArticleRoutes(app);
   registerAssistantRoutes(app);
+  registerRouteRoutes(app);
   registerAdminRoutes(app);
 
   app.use("/api", (err, _req, res, next) => {

@@ -11,33 +11,29 @@ const EXAMPLES = [
   "GLP en Mallorca",
 ];
 
+// Con búsqueda por ruta, un ejemplo de trayecto entre los demás.
+const ROUTE_EXAMPLE = "gasolinera en mi ruta de San Telmo a Santa Catalina";
+
 /**
  * Búsqueda en lenguaje natural. El servidor (Claude) devuelve los filtros y
  * `onApply` los pone en el buscador: no hay una segunda lista de resultados.
- * Solo aparece si el servidor tiene clave de Anthropic (`/api/meta`).
+ * Si es un trayecto, el panel de ruta enseña el resultado o el error.
+ *
+ * Solo aparece si el servidor tiene clave de Anthropic (`enabled`, que App lee
+ * de `/api/meta`).
  */
-export function AssistantSearch({ currentProvince, onApply }) {
-  const [enabled, setEnabled] = useState(false);
+export function AssistantSearch({ enabled, routes = false, currentProvince, onApply }) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [reply, setReply] = useState("");
   const [error, setError] = useState("");
   const [example, setExample] = useState(0);
 
-  useEffect(() => {
-    let alive = true;
-    api
-      .meta()
-      .then((meta) => alive && setEnabled(Boolean(meta.assistant)))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const examples = routes ? [...EXAMPLES.slice(0, 2), ROUTE_EXAMPLE, ...EXAMPLES.slice(2)] : EXAMPLES;
 
   useEffect(() => {
     if (!enabled) return undefined;
-    const timer = setInterval(() => setExample((i) => (i + 1) % EXAMPLES.length), 4000);
+    const timer = setInterval(() => setExample((i) => i + 1), 4000);
     return () => clearInterval(timer);
   }, [enabled]);
 
@@ -71,7 +67,7 @@ export function AssistantSearch({ currentProvince, onApply }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             maxLength={200}
-            placeholder={`Pide lo que buscas: «${EXAMPLES[example]}»`}
+            placeholder={`Pide lo que buscas: «${examples[example % examples.length]}»`}
             aria-label="Describe la gasolinera que buscas"
             className="w-full h-12 px-4 pl-10 bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/60 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 placeholder:text-slate-500 dark:placeholder:text-slate-400 outline-none focus:bg-white dark:focus:bg-slate-800 focus:ring-2 focus:ring-indigo-500 transition"
           />
