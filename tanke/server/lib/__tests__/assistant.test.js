@@ -59,6 +59,8 @@ beforeEach(() => {
   resetAssistantState();
   stations.fetchStationsCached.mockClear();
   vi.stubEnv("ANTHROPIC_API_KEY", "test-key");
+  // Sin rutas salvo en los tests que las piden, aunque el .env local tenga clave.
+  vi.stubEnv("ORS_API_KEY", "");
 });
 
 describe("asistente de búsqueda", () => {
@@ -94,6 +96,7 @@ describe("asistente de búsqueda", () => {
       nearMe: false,
       radiusKm: null,
       sortBy: null,
+      route: null,
     });
   });
 
@@ -138,6 +141,7 @@ describe("asistente de búsqueda", () => {
         nearMe: false,
         radiusKm: null,
         sortBy: null,
+        route: null,
       },
       reply: "Diésel más barato en Arona.",
     });
@@ -177,6 +181,99 @@ describe("asistente de búsqueda", () => {
       nearMe: true,
       sortBy: "distance",
     });
+  });
+
+  describe("con búsqueda por ruta (clave de OpenRouteService)", () => {
+    beforeEach(() => vi.stubEnv("ORS_API_KEY", "ors-test"));
+
+    it("le pide a Claude origen y destino", async () => {
+      const create = fakeClient({ ...empty, routeFrom: "", routeFromMe: false, routeTo: "" });
+      await interpretQuery("diésel en Telde");
+      const body = create.mock.calls[0][0];
+      expect(Object.keys(body.output_config.format.schema.properties)).toEqual(
+        expect.arrayContaining(["routeFrom", "routeFromMe", "routeTo"]),
+      );
+      expect(body.output_config.format.schema.required).toContain("routeTo");
+      expect(body.system).toContain("routeTo: el destino");
+      expect(body.system).not.toContain("todavía no busca");
+    });
+
+    // Las dos frases de Javi del 16/12/2026.
+    it("«de camino de donde estoy a Santa Catalina» sale de tu posición", async () => {
+      fakeClient({
+        ...empty,
+        nearMe: true,
+        search: "Santa Catalina",
+        routeFrom: "",
+        routeFromMe: true,
+        routeTo: "Santa Catalina, Las Palmas de Gran Canaria",
+        reply: "Gasolineras en tu ruta hasta Santa Catalina.",
+      });
+      const result = await interpretQuery("gasolinera de camino de donde estoy a Santa Catalina", {
+        currentProvince: "Las Palmas",
+      });
+      expect(result.filters).toEqual({
+        province: null,
+        municipality: null,
+        fuel: null,
+        search: "",
+        nearMe: false,
+        radiusKm: null,
+        sortBy: null,
+        route: { fromMe: true, from: "", to: "Santa Catalina, Las Palmas de Gran Canaria" },
+      });
+    });
+
+    it("«en mi ruta de San Telmo a Santa Catalina» lleva los dos lugares", async () => {
+      fakeClient({
+        ...empty,
+        province: "Las Palmas",
+        municipality: "Las Palmas de Gran Canaria",
+        routeFrom: "San Telmo, Las Palmas de Gran Canaria",
+        routeFromMe: false,
+        routeTo: "Santa Catalina, Las Palmas de Gran Canaria",
+        sortBy: "price",
+        radiusKm: 40,
+      });
+      const { filters } = await interpretQuery("gasolinera en mi ruta de San Telmo a Santa Catalina");
+      expect(filters).toMatchObject({
+        province: null,
+        municipality: null,
+        nearMe: false,
+        sortBy: "price",
+        // 40 km no es una distancia a la ruta: se queda la de la persona.
+        radiusKm: null,
+        route: {
+          fromMe: false,
+          from: "San Telmo, Las Palmas de Gran Canaria",
+          to: "Santa Catalina, Las Palmas de Gran Canaria",
+        },
+      });
+      expect(stations.fetchStationsCached).not.toHaveBeenCalled();
+    });
+
+    it("conserva la marca y la distancia a la ruta", async () => {
+      const { filters } = await sanitizeFilters(
+        { ...empty, search: "Repsol", radiusKm: 2, routeFrom: "", routeFromMe: true, routeTo: "Valencia" },
+        { routes: true },
+      );
+      expect(filters).toMatchObject({ search: "Repsol", radiusKm: 2, route: { fromMe: true, to: "Valencia" } });
+    });
+
+    it("sin destino no es un trayecto", async () => {
+      const { filters } = await sanitizeFilters(
+        { ...empty, municipality: "Telde", routeFrom: "San Telmo", routeFromMe: false, routeTo: "" },
+        { routes: true, currentProvince: "Las Palmas" },
+      );
+      expect(filters.route).toBeNull();
+      expect(filters.municipality).toBe("Telde");
+    });
+  });
+
+  it("sin clave de rutas ignora un destino aunque llegue", async () => {
+    const { filters } = await sanitizeFilters({ ...empty, nearMe: true, routeTo: "Valencia" }, { routes: false });
+    expect(filters.route).toBeNull();
+    expect(filters.nearMe).toBe(true);
   });
 
   it("si Claude rechaza la petición no aplica filtros", async () => {

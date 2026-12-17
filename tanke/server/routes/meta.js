@@ -5,6 +5,7 @@ import {
 import { FUELS, govHealth } from "../lib/stations.js";
 import { ACCOUNT_LIMITS } from "../lib/limits.js";
 import { isAssistantEnabled } from "../lib/assistant.js";
+import { isRoutingEnabled } from "../lib/openroute.js";
 import { prisma } from "../db.js";
 
 export function registerMetaRoutes(app) {
@@ -49,6 +50,8 @@ export function registerMetaRoutes(app) {
       limits: ACCOUNT_LIMITS,
       // Sin clave de Anthropic el buscador no enseña el asistente.
       assistant: isAssistantEnabled(),
+      // Sin clave de OpenRouteService no hay búsqueda por ruta.
+      routes: isRoutingEnabled(),
       reportTypes: [
         { id: "horario", label: "Horario incorrecto" },
         { id: "cerrada", label: "Estación cerrada" },

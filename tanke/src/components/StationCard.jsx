@@ -1,7 +1,7 @@
 import { brandFor } from "../data/brands";
 import { availableFuels, tankSummary } from "../lib/stationPricing";
 import { formatEur, formatKm } from "../lib/format";
-import { ArrowUpRightIcon, MapPinIcon } from "../icons";
+import { ArrowUpRightIcon, MapPinIcon, RouteIcon } from "../icons";
 import { FavoriteButton } from "./FavoriteButton";
 import { PriceTag } from "./PriceTag";
 import { ReportButton } from "./ReportButton";
@@ -67,7 +67,17 @@ export function StationCard({
             <ReportButton station={station} />
             <FavoriteButton station={station} />
           </div>
-          {station.distance !== undefined && (
+          {/* En una ruta, lo que importa es cuánto se aparta del trayecto. */}
+          {station.routeKm !== undefined && (
+            <div
+              className="flex items-center gap-1 bg-indigo-600 text-white text-[10px] font-bold px-2.5 py-1 rounded-full shadow-lg whitespace-nowrap tabular-nums"
+              title={`A ${formatKm(station.alongKm)} km del origen`}
+            >
+              <RouteIcon className="w-3 h-3 shrink-0" />
+              {formatKm(station.routeKm)} km de la ruta
+            </div>
+          )}
+          {station.distance !== undefined && station.routeKm === undefined && (
             <div className="flex items-center gap-1 bg-slate-900 dark:bg-slate-800 text-white text-[10px] font-bold px-2.5 py-1 rounded-full shadow-lg whitespace-nowrap tabular-nums">
               <MapPinIcon className="w-3 h-3 shrink-0" />
               {formatKm(station.distance)} km

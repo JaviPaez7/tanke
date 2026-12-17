@@ -76,8 +76,8 @@ provincias de `SNAPSHOT_PROVINCES`.
 `POST /api/assistant/search` (`server/lib/assistant.js`) traduce una frase
 ("diésel barato en Arona") a los filtros del buscador con Claude Haiku y
 salida estructurada. Claude no ve precios: solo rellena provincia, municipio,
-combustible, texto y "cerca de mí", y el servidor descarta lo que no sea un
-valor válido. El municipio se cuadra con el nombre del Ministerio
+combustible, texto, "cerca de mí" y, si hay rutas, origen y destino de un
+trayecto; el servidor descarta lo que no sea un valor válido. El municipio se cuadra con el nombre del Ministerio
 ("Palmas de Gran Canaria (Las)").
 
 - Solo existe con `ANTHROPIC_API_KEY`; `/api/meta` devuelve `assistant` y sin
@@ -85,6 +85,33 @@ valor válido. El municipio se cuadra con el nombre del Ministerio
 - Es de pago y el buscador es público: 10 peticiones/min por IP, caché de 1 h
   por frase y `ASSISTANT_DAILY_LIMIT` (1000 por defecto) al día
 - Los ids de combustible duplican `PRICE_FIELD_BY_SORT`; un test los compara
+- Sin rutas (sin `ORS_API_KEY`) el prompt le dice que aún no busca por trayecto
+
+## Búsqueda por ruta
+
+`POST /api/route/search` (`server/lib/routeSearch.js`): de un origen (tu
+posición o un lugar) a un destino, las gasolineras a menos de 5 km del
+trazado, cada una con `routeKm` (distancia en línea recta a la ruta) y
+`alongKm` (a qué altura del viaje queda). El navegador filtra después por la
+distancia que elige la persona (0,5-5 km) y ordena por precio o por desvío.
+
+- Proveedor: OpenRouteService de HeiGIT (`server/lib/openroute.js`, lo único
+  que sabe de él). Plan gratuito con clave: 2000 rutas y 3000 búsquedas de
+  lugar al día. Elegido el 16/12/2026 frente a CartoCiudad (ignora los
+  sentidos de circulación), el demo de OSRM (no vale para producción) y un
+  OSRM propio (no cabe en la RAM del VPS)
+- Solo existe con `ORS_API_KEY`; `/api/meta` devuelve `routes` y sin clave la
+  UI no enseña el botón "Ruta". `ORS_API_BASE` cambia la base sin tocar código
+- Los lugares se buscan solo en España; el origen, cerca del centro de la
+  provincia elegida y el destino, cerca del origen (hay una Santa Catalina en
+  Las Palmas y otra en Palma)
+- Qué provincias cruza la ruta lo dice el índice de `nearestStation` (todas
+  las estaciones de España en memoria); los precios salen de
+  `fetchStationsCached` de esas provincias
+- 10 búsquedas/min por IP, caché de lugares (7 días) y rutas (24 h) y
+  `ROUTE_DAILY_LIMIT` (1000 por defecto) búsquedas nuevas al día
+- Hay que citar a openrouteservice junto a la ruta (atribución del mapa y del
+  panel)
 
 ## Cuentas
 
