@@ -63,11 +63,27 @@ import {
   PlaceNotFoundError,
   resetRouteState,
   searchAlongRoute,
+  shownPlace,
 } from "../routeSearch.js";
 import { parseEndpoint, registerRouteRoutes } from "../../routes/route.js";
 
-const SAN_TELMO = { label: "San Telmo, Las Palmas de Gran Canaria", lat: 28.1, lng: -15.42 };
-const SANTA_CATALINA = { label: "Santa Catalina-Canteras, Las Palmas de Gran Canaria", lat: 28.14, lng: -15.42 };
+// Lo que devuelve de verdad el buscador de OpenRouteService: un punto
+// concreto cuyo nombre no es el que se pidió.
+const LAS_PALMAS = ["Las Palmas de Gran Canaria"];
+const SAN_TELMO = {
+  label: "Estación San Telmo, Las Palmas de Gran Canaria",
+  name: "Estación San Telmo",
+  areas: LAS_PALMAS,
+  lat: 28.1,
+  lng: -15.42,
+};
+const SANTA_CATALINA = {
+  label: "Sitycleta Santa Catalina, Las Palmas de Gran Canaria",
+  name: "Sitycleta Santa Catalina",
+  areas: LAS_PALMAS,
+  lat: 28.14,
+  lng: -15.42,
+};
 const STRAIGHT_ROUTE = {
   points: [
     [28.1, -15.42],
@@ -104,8 +120,8 @@ describe("búsqueda por ruta", () => {
     });
 
     expect(result.route).toMatchObject({
-      from: { label: SAN_TELMO.label, lat: 28.1, lng: -15.42 },
-      to: { label: SANTA_CATALINA.label },
+      from: { label: "San Telmo, Las Palmas de Gran Canaria", lat: 28.1, lng: -15.42 },
+      to: { label: "Santa Catalina, Las Palmas de Gran Canaria" },
       distanceKm: 4.8,
       durationMin: 7,
     });
@@ -240,7 +256,7 @@ describe("POST /api/route/search", () => {
       province: "Las Palmas",
     });
     expect(res.status).toBe(200);
-    expect(res.data.route.to.label).toBe(SANTA_CATALINA.label);
+    expect(res.data.route.to.label).toBe("Santa Catalina, Las Palmas de Gran Canaria");
     expect(res.data.stations.map((s) => s.id).sort()).toEqual(["a-3-km", "cerca"]);
   });
 
@@ -267,5 +283,47 @@ describe("parseEndpoint", () => {
     expect(parseEndpoint({ lat: null, lng: null })).toBeNull();
     expect(parseEndpoint({ lat: 0, lng: 0 })).toBeNull();
     expect(parseEndpoint("San Telmo")).toBeNull();
+  });
+});
+
+describe("nombre de los lugares", () => {
+  it("enseña lo que se pidió con el municipio donde se encontró", () => {
+    expect(shownPlace("San Telmo, Las Palmas de Gran Canaria", SAN_TELMO)).toBe(
+      "San Telmo, Las Palmas de Gran Canaria",
+    );
+    expect(
+      shownPlace("Aeropuerto de Gran Canaria", { name: "Aeropuerto de Gran Canaria", areas: ["Telde"] }),
+    ).toBe("Aeropuerto de Gran Canaria, Telde");
+  });
+
+  it("si el buscador se va a otra isla, el municipio lo delata", () => {
+    const tenerife = { name: "Santa Catalina", areas: ["Santa Catalina", "La Guancha"] };
+    expect(shownPlace("Santa Catalina", tenerife)).toBe("Santa Catalina, La Guancha");
+    expect(shownPlace("Santa Catalina, Las Palmas de Gran Canaria", tenerife)).toBe(
+      "Santa Catalina, La Guancha",
+    );
+  });
+
+  it("una ciudad no se repite", () => {
+    expect(shownPlace("Valencia", { name: "Valencia", areas: ["Valencia"] })).toBe("Valencia");
+    expect(shownPlace("Las Palmas de Gran Canaria", { name: "Las Palmas de Gran Canaria", areas: LAS_PALMAS })).toBe(
+      "Las Palmas de Gran Canaria",
+    );
+  });
+
+  it("arregla las mayúsculas de lo escrito todo en minúsculas o en mayúsculas", () => {
+    expect(shownPlace("santa catalina, las palmas", SANTA_CATALINA)).toBe(
+      "Santa Catalina, Las Palmas de Gran Canaria",
+    );
+    expect(shownPlace("PARQUE DE SAN TELMO", SAN_TELMO)).toBe("Parque de San Telmo, Las Palmas de Gran Canaria");
+    expect(shownPlace("McDonald's Mesa y López", { areas: LAS_PALMAS })).toBe(
+      "McDonald's Mesa y López, Las Palmas de Gran Canaria",
+    );
+  });
+
+  it("sin municipio del buscador se queda con lo escrito", () => {
+    expect(shownPlace("San Telmo, Las Palmas de Gran Canaria", { label: "San Telmo" })).toBe(
+      "San Telmo, Las Palmas de Gran Canaria",
+    );
   });
 });
