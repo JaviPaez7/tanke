@@ -28,7 +28,8 @@ npm test               # vitest
 
 ## Estructura compartida
 
-`shared/` guarda lo que leen servidor y cliente (los combustibles). No va en
+`shared/` guarda lo que leen servidor y cliente (los combustibles y
+cuándo avisar de precios atrasados). No va en
 `src/`: la imagen de producción no copia `src/`, así que el servidor no podría
 leerlo. `seo/provinces.js` hace lo mismo con las 52 provincias.
 
@@ -57,7 +58,8 @@ JSON crudo). Caché de 10 min compartida con las landings SEO; si el Ministerio
 falla se sirve la última copia buena en memoria hasta 6 h con `stale: true`, y
 después la guardada en Postgres (`StationsCache`, se escribe como mucho una vez
 por hora y provincia), también con `stale: true` y su `fetchedAt`. La web y las
-landings enseñan la fecha de esa copia. Tras un fallo no se vuelve a preguntar
+landings enseñan la fecha de esa copia solo si pasa de 12 h
+(`shared/staleNotice.js`): los precios no cambian todos los días. Tras un fallo no se vuelve a preguntar
 al Ministerio durante 1 min si hay copia que servir.
 
 Vigilancia del origen: `govHealth()` (en `/api/health` como `gov`) guarda la

@@ -7,6 +7,7 @@ import {
   slugify,
 } from "./data/seo";
 import { provinceIds } from "../seo/provinces.js";
+import { needsStaleNotice } from "../shared/staleNotice.js";
 import {
   ArrowUpIcon,
   ArrowUpRightIcon,
@@ -87,7 +88,8 @@ function readInitialSort() {
 
 // Con la copia guardada en BD el dato puede tener días: la fecha evita que
 // alguien reposte creyendo que el precio es de hoy.
-function staleMessage(fetchedAt) {
+function staleMessage({ stale, fetchedAt }) {
+  if (!needsStaleNotice({ stale, fetchedAt })) return "";
   const when = fetchedAt
     ? new Intl.DateTimeFormat("es-ES", {
         day: "numeric",
@@ -220,7 +222,7 @@ function App() {
       } else {
         const sortedData = [...data].sort((a, b) => a.price95 - b.price95);
         setAllStationsInProvince(sortedData);
-        if (stale) setStaleNotice(staleMessage(fetchedAt));
+        setStaleNotice(staleMessage({ stale, fetchedAt }));
       }
     } catch (err) {
       console.error(err);
@@ -610,11 +612,7 @@ function App() {
 
   // Las gasolineras de una ruta pueden venir de varias provincias, cada una
   // con su copia: el aviso de precios atrasados es el de la ruta.
-  const shownStaleNotice = routeData
-    ? routeData.stale
-      ? staleMessage(routeData.fetchedAt)
-      : ""
-    : staleNotice;
+  const shownStaleNotice = routeData ? staleMessage(routeData) : staleNotice;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-800 dark:text-slate-100 pb-20 transition-colors duration-500">
