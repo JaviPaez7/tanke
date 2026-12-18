@@ -28,6 +28,17 @@ function govStation(overrides = {}) {
   };
 }
 
+function memoryStore(initial = {}) {
+  const rows = new Map(Object.entries(initial));
+  return {
+    rows,
+    load: vi.fn(async (key) => rows.get(key) ?? null),
+    save: vi.fn(async (key, fetchedAt, stations) => {
+      rows.set(key, { key, fetchedAt, stations });
+    }),
+  };
+}
+
 describe("normalizeStations", () => {
   it("lee los precios con coma decimal", async () => {
     const { normalizeStations } = await loadStations();
@@ -213,17 +224,6 @@ describe("fetchStationsCached", () => {
     await expect(fetchStationsCached("35")).rejects.toThrow(/403/);
   });
 
-  function memoryStore(initial = {}) {
-    const rows = new Map(Object.entries(initial));
-    return {
-      rows,
-      load: vi.fn(async (key) => rows.get(key) ?? null),
-      save: vi.fn(async (key, fetchedAt, stations) => {
-        rows.set(key, { key, fetchedAt, stations });
-      }),
-    };
-  }
-
   it("guarda en la copia persistente cada respuesta buena", async () => {
     const { fetchStationsCached, setStationsBackup } = await loadStations();
     const store = memoryStore();
@@ -338,5 +338,65 @@ describe("fetchStationsCached", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("índice de toda España", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const empty = async () => ({ ok: true, json: async () => ({ ListaEESSPrecio: [] }) });
+  const good = async () => ({ ok: true, json: async () => ({ ListaEESSPrecio: [govStation()] }) });
+  const savedTelde = {
+    fetchedAt: new Date("2026-12-16T05:19:19Z"),
+    stations: [{ id: "9", lat: 28.0, lng: -15.4, provinceId: "35", province: "PALMAS (LAS)", municipality: "Telde" }],
+  };
+
+  it("con el Ministerio mandando listas vacías tras un reinicio, usa la copia guardada", async () => {
+    const { stationPoints, setStationsBackup } = await loadStations();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    setStationsBackup(memoryStore({ all: savedTelde }));
+    vi.stubGlobal("fetch", vi.fn(empty));
+
+    const points = await stationPoints();
+    expect(points).toEqual([
+      { id: "9", lat: 28.0, lng: -15.4, provinceId: "35", province: "PALMAS (LAS)", municipality: "Telde" },
+    ]);
+  });
+
+  it("sin copia guardada falla en vez de quedarse un día con un índice vacío", async () => {
+    const { stationPoints, setStationsBackup } = await loadStations();
+    setStationsBackup(memoryStore());
+    vi.stubGlobal("fetch", vi.fn(empty));
+    await expect(stationPoints()).rejects.toThrow(/no contiene estaciones/);
+
+    vi.stubGlobal("fetch", vi.fn(good));
+    expect(await stationPoints()).toHaveLength(1);
+  });
+
+  it("vuelve a preguntar a los pocos minutos y renueva la copia de toda España", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-18T09:45:00Z"));
+    const { stationPoints, setStationsBackup } = await loadStations();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const store = memoryStore({ all: savedTelde });
+    setStationsBackup(store);
+    const fetch = vi.fn(empty);
+    vi.stubGlobal("fetch", fetch);
+
+    expect((await stationPoints())[0].id).toBe("9");
+    expect(await stationPoints()).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    fetch.mockImplementation(good);
+    vi.setSystemTime(new Date("2026-12-18T09:56:00Z"));
+    expect((await stationPoints())[0].id).toBe("1234");
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalledTimes(1));
+    const [key, , stations] = store.save.mock.calls[0];
+    expect(key).toBe("all");
+    expect(stations[0]).toMatchObject({ id: "1234", provinceId: "35" });
   });
 });
