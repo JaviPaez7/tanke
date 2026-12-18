@@ -70,6 +70,17 @@ function placeLabel(props = {}) {
   return town && !name.includes(town) ? `${name}, ${town}` : name;
 }
 
+// Dónde cae el resultado, de lo más concreto a lo más amplio y sin repetir:
+// ["Santa Catalina", "La Guancha"] para el pueblo de Tenerife.
+function placeAreas(props = {}) {
+  const areas = [];
+  for (const area of [props.locality, props.localadmin, props.county]) {
+    const value = typeof area === "string" ? area.trim() : "";
+    if (value && !areas.some((a) => a.toLowerCase() === value.toLowerCase())) areas.push(value);
+  }
+  return areas;
+}
+
 /**
  * El lugar de España que mejor encaja con `text`, o null. `focus` ({lat, lng})
  * desempata hacia lo cercano: hay una Santa Catalina en Las Palmas y otra en
@@ -95,7 +106,14 @@ export async function geocode(text, { focus } = {}) {
   if (!feature) return null;
 
   const [lng, lat] = feature.geometry.coordinates;
-  return { label: placeLabel(feature.properties) || text, lat, lng };
+  const props = feature.properties || {};
+  return {
+    label: placeLabel(props) || text,
+    name: props.name || "",
+    areas: placeAreas(props),
+    lat,
+    lng,
+  };
 }
 
 /**

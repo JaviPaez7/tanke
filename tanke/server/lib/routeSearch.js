@@ -92,6 +92,41 @@ function placeKey(text) {
     .trim();
 }
 
+const SMALL_WORDS = new Set(["de", "del", "la", "las", "los", "el", "y", "e", "a", "en"]);
+
+// "santa catalina" o "SANTA CATALINA" → "Santa Catalina". Lo que ya trae
+// mayúsculas y minúsculas se respeta.
+function tidyCase(text) {
+  if (text !== text.toLowerCase() && text !== text.toUpperCase()) return text;
+  return text
+    .toLowerCase()
+    .split(" ")
+    .map((word, i) =>
+      i > 0 && SMALL_WORDS.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1),
+    )
+    .join(" ");
+}
+
+/**
+ * Cómo se enseña un lugar: lo que pidió la persona y el municipio donde lo ha
+ * encontrado el buscador. El buscador suele acertar con un punto concreto
+ * ("Sitycleta Santa Catalina", "Estación San Telmo") y su nombre despista;
+ * el municipio, en cambio, delata si se ha ido a otra isla ("Santa Catalina,
+ * La Guancha").
+ */
+export function shownPlace(asked, found) {
+  const [head = "", ...rest] = asked
+    .split(",")
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const name = tidyCase(head) || found.label;
+  const areas = found.areas || [];
+  const town = areas.length > 0
+    ? areas.find((area) => placeKey(area) !== placeKey(name))
+    : rest.map(tidyCase).join(", ");
+  return town && !placeKey(name).includes(placeKey(town)) ? `${name}, ${town}` : name;
+}
+
 async function findPlace(text, focus, spend) {
   // El foco se redondea a ~10 km: dos personas del mismo barrio comparten
   // la respuesta.
@@ -138,8 +173,9 @@ export async function searchAlongRoute({ from, to, provinceId } = {}) {
   let origin;
   if (from.place) {
     const focus = await provinceCentre(provinceId).catch(() => null);
-    origin = await findPlace(from.place, focus, spend);
-    if (!origin) throw new PlaceNotFoundError(from.place);
+    const found = await findPlace(from.place, focus, spend);
+    if (!found) throw new PlaceNotFoundError(from.place);
+    origin = { ...found, label: shownPlace(from.place, found) };
   } else {
     origin = { label: "Tu ubicación", lat: from.lat, lng: from.lng };
   }
@@ -148,8 +184,9 @@ export async function searchAlongRoute({ from, to, provinceId } = {}) {
   if (to.place) {
     // El destino se busca cerca del origen: quien sale de San Telmo va a la
     // Santa Catalina de Las Palmas, no a la de Palma.
-    destination = await findPlace(to.place, origin, spend);
-    if (!destination) throw new PlaceNotFoundError(to.place);
+    const found = await findPlace(to.place, origin, spend);
+    if (!found) throw new PlaceNotFoundError(to.place);
+    destination = { ...found, label: shownPlace(to.place, found) };
   } else {
     destination = { label: "Destino", lat: to.lat, lng: to.lng };
   }

@@ -37,7 +37,12 @@ describe("OpenRouteService", () => {
       features: [
         {
           geometry: { coordinates: [-15.4296, 28.1412] },
-          properties: { name: "Santa Catalina-Canteras", locality: "Las Palmas de Gran Canaria" },
+          properties: {
+            name: "Sitycleta Santa Catalina",
+            locality: "Las Palmas de Gran Canaria",
+            localadmin: "Las Palmas de Gran Canaria",
+            county: "Gran Canaria",
+          },
         },
       ],
     });
@@ -48,7 +53,9 @@ describe("OpenRouteService", () => {
     });
 
     expect(place).toEqual({
-      label: "Santa Catalina-Canteras, Las Palmas de Gran Canaria",
+      label: "Sitycleta Santa Catalina, Las Palmas de Gran Canaria",
+      name: "Sitycleta Santa Catalina",
+      areas: ["Las Palmas de Gran Canaria", "Gran Canaria"],
       lat: 28.1412,
       lng: -15.4296,
     });

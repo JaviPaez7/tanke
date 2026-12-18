@@ -105,6 +105,11 @@ distancia que elige la persona (0,5-5 km) y ordena por precio o por desvío.
 - Los lugares se buscan solo en España; el origen, cerca del centro de la
   provincia elegida y el destino, cerca del origen (hay una Santa Catalina en
   Las Palmas y otra en Palma)
+- El buscador suele acertar con un punto concreto ("Sitycleta Santa
+  Catalina"), así que se enseña lo que se pidió más el municipio donde lo
+  encontró (`shownPlace`). Ese municipio delata los fallos: "Santa Catalina" a
+  secas lleva a La Guancha (Tenerife) aunque salgas de Las Palmas; el
+  asistente evita el caso añadiendo el municipio
 - Qué provincias cruza la ruta lo dice el índice de `nearestStation` (todas
   las estaciones de España en memoria); los precios salen de
   `fetchStationsCached` de esas provincias
