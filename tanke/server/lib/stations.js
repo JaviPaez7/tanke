@@ -319,12 +319,14 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 // solo hacen falta coordenadas y nombre, así que se guarda ese índice reducido
 // y no las estaciones completas. Las provincias no se mueven: aguanta el día.
 const LOCATE_TTL_MS = 24 * 60 * 60 * 1000;
+// Con el Ministerio caído el índice sale del anterior o de la copia guardada,
+// y se vuelve a preguntar al cabo de unos minutos.
+const LOCATE_RETRY_MS = 10 * 60 * 1000;
 let locateIndex = null;
 let locatePending = null;
 
-async function buildLocateIndex() {
-  const raw = await fetchRawGas("all");
-  const list = raw.ListaEESSPrecio || raw;
+function pointsFromGov(raw) {
+  const list = raw?.ListaEESSPrecio || raw;
   const points = [];
 
   if (Array.isArray(list)) {
@@ -343,8 +345,51 @@ async function buildLocateIndex() {
       });
     }
   }
+  return points;
+}
 
-  return { at: Date.now(), points };
+// Las copias guardadas ya están normalizadas: mismos datos, otros nombres.
+function pointsFromSaved(stations) {
+  return stations
+    .filter((s) => s?.provinceId && Number.isFinite(s.lat) && Number.isFinite(s.lng) && s.lat && s.lng)
+    .map((s) => ({
+      id: String(s.id || ""),
+      lat: s.lat,
+      lng: s.lng,
+      provinceId: String(s.provinceId),
+      province: s.province || "",
+      municipality: s.municipality || "",
+    }));
+}
+
+async function buildLocateIndex() {
+  try {
+    const raw = await fetchRawGas("all");
+    const points = pointsFromGov(raw);
+    // Un 200 sin estaciones no es un índice: guardarlo dejaba un día entero
+    // sin saber la provincia de nadie ni qué gasolineras cruza una ruta (pasó
+    // el 18/12/2026 al reiniciar mientras el Ministerio mandaba listas vacías).
+    if (points.length === 0) {
+      throw new Error("Respuesta inválida del Ministerio: no contiene estaciones");
+    }
+    const at = Date.now();
+    // Renueva la copia de toda España (como mucho una vez por hora): es la
+    // que sirve este índice si el Ministerio cae justo tras un reinicio.
+    saveBackup("all", at, normalizeStations(raw));
+    return { at, points };
+  } catch (error) {
+    // Las gasolineras no se mueven: vale el índice de antes o la última copia
+    // guardada, aunque sea de hace días.
+    const retryAt = Date.now() - LOCATE_TTL_MS + LOCATE_RETRY_MS;
+    if (locateIndex?.points.length) return { at: retryAt, points: locateIndex.points };
+    const saved = await loadBackup("all");
+    const points = saved ? pointsFromSaved(saved.data) : [];
+    if (points.length === 0) throw error;
+    console.warn(
+      `Índice de estaciones: ${error.message}; uso la copia guardada del ${new Date(saved.at).toISOString()}`,
+    );
+    return { at: retryAt, points };
+  }
 }
 
 function getLocateIndex() {
