@@ -5,14 +5,16 @@
  * separado y podían enseñar precios distintos.
  */
 import { fetchStationsCached } from "../server/lib/stations.js";
+import { needsStaleNotice } from "../shared/staleNotice.js";
 
 /**
- * Estaciones de la provincia y, si el Ministerio no responde, desde cuándo son
- * los precios (`staleAt`, en ms) para que la landing no los venda como de hoy.
+ * Estaciones de la provincia y, si el Ministerio no responde y la copia ya es
+ * vieja (`needsStaleNotice`), desde cuándo son los precios (`staleAt`, en ms)
+ * para que la landing no los venda como de hoy.
  */
 export async function fetchStations(provinceId = "35") {
   const { stations, stale, fetchedAt } = await fetchStationsCached(provinceId);
-  return { stations, staleAt: stale ? fetchedAt : null };
+  return { stations, staleAt: needsStaleNotice({ stale, fetchedAt }) ? fetchedAt : null };
 }
 
 export function cheapest(stations, priceKey, limit = 12) {
