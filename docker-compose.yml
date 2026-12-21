@@ -4,6 +4,21 @@ services:
   db:
     image: postgres:16.15-alpine
     restart: unless-stopped
+    # Mismo límite y ajuste de PostgreSQL que las demás bases del VPS (gym-db, orbit-db):
+    # sin límite, una consulta desbocada podía comerse la memoria de todo el servidor.
+    mem_limit: 256m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=40
     security_opt:
       - no-new-privileges:true
     environment:
