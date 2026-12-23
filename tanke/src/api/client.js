@@ -10,6 +10,7 @@ async function request(path, { method = "GET", body } = {}) {
   if (!res.ok) {
     const error = new Error(data.error || "No se pudo completar la petición.");
     error.status = res.status;
+    error.code = data.code;
     throw error;
   }
   return data;
