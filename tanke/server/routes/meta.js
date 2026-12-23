@@ -6,6 +6,7 @@ import { FUELS, govHealth } from "../lib/stations.js";
 import { ACCOUNT_LIMITS } from "../lib/limits.js";
 import { isAssistantEnabled } from "../lib/assistant.js";
 import { isRoutingEnabled } from "../lib/openroute.js";
+import { isGoogleEnabled } from "../lib/google.js";
 import { prisma } from "../db.js";
 
 export function registerMetaRoutes(app) {
@@ -52,6 +53,8 @@ export function registerMetaRoutes(app) {
       assistant: isAssistantEnabled(),
       // Sin clave de OpenRouteService no hay búsqueda por ruta.
       routes: isRoutingEnabled(),
+      // Sin credenciales de Google (o sin base de datos) no hay botón.
+      google: Boolean(prisma) && isGoogleEnabled(),
       reportTypes: [
         { id: "horario", label: "Horario incorrecto" },
         { id: "cerrada", label: "Estación cerrada" },

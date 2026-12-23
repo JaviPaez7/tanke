@@ -23,6 +23,7 @@ Encuentra las gasolineras más baratas de España según combustible, depósito 
 - Cuentas: favoritas, alertas de precio, avisos e histórico de Canarias
 - Alertas de precio que avisan por email cuando una gasolinera baja de tu tope (solo a direcciones verificadas)
 - Verificación de email al registrarse (enlace de un solo uso, caduca en 24 h) y cambio de email confirmado desde la dirección nueva, con aviso a la antigua
+- Entrada con Google además de email y contraseña, con OAuth y PKCE (opcional: sin `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` no aparece)
 - Recuperación de contraseña por email (enlace de un solo uso, caduca en 30 min)
 - Ajustes de cuenta: cambiar nombre, email y contraseña, descargar tus datos y darte de baja
 - Guías editables con categorías y etiquetas, filtro por categoría en `/guias`, y panel `/admin` (usuarios, guías, categorías/etiquetas, avisos, ingesta)

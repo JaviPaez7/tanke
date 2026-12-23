@@ -21,7 +21,11 @@ enum ReportStatus {
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
-  passwordHash String
+  // Vacía en las cuentas creadas con Google: se entra con Google o se crea
+  // una contraseña desde los ajustes o desde "recuperar".
+  passwordHash String?
+  // `sub` de la cuenta de Google. El email puede cambiar; esto no.
+  googleId     String?  @unique
   name         String
   role         Role     @default(user)
   active       Boolean  @default(true)

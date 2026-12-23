@@ -1,6 +1,9 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { useGoogleEnabled } from "../hooks/useGoogleEnabled";
+import { GoogleButton } from "./GoogleSignIn";
 import {
   AlertBox,
   Field,
@@ -49,8 +52,28 @@ function Done({ children }) {
   );
 }
 
+// Sin contraseña que pedir, los pasos delicados exigen haber entrado hace poco:
+// el servidor contesta `reauth` y aquí se ofrece volver a pasar por Google.
+function FormError({ state, google }) {
+  if (!state.error) return null;
+  return (
+    <div className="grid gap-3">
+      <AlertBox>{state.error}</AlertBox>
+      {state.reauth && google && (
+        <GoogleButton next="/cuenta?tab=ajustes">Volver a entrar con Google</GoogleButton>
+      )}
+    </div>
+  );
+}
+
+const failed = (err) => ({ error: err.message, reauth: err.code === "reauth" });
+
 export function AccountSettings() {
   const { user, pendingEmail, updateUser, clearSession } = useAuth();
+  const [params] = useSearchParams();
+  const google = useGoogleEnabled();
+  const { hasPassword } = user;
+  const passwordRevoked = params.get("aviso") === "clave-anulada" && !hasPassword;
 
   const [profile, setProfile] = useState({
     name: user.name,
@@ -88,7 +111,7 @@ export function AccountSettings() {
           : "Datos guardados.",
       });
     } catch (err) {
-      setProfileState({ busy: false, error: err.message, done: "" });
+      setProfileState({ busy: false, done: "", ...failed(err) });
     }
   }
 
@@ -105,17 +128,19 @@ export function AccountSettings() {
         newPassword: pass.next,
       });
       setPass({ current: "", next: "", repeat: "" });
+      updateUser(data.user, null);
+      const saved = hasPassword ? "Contraseña cambiada." : "Contraseña creada.";
       setPassState({
         busy: false,
         error: "",
         done: data.closedSessions
-          ? `Contraseña cambiada. Hemos cerrado ${data.closedSessions} sesión${
-              data.closedSessions === 1 ? "" : "es"
+          ? `${saved} Hemos cerrado ${data.closedSessions} ${
+              data.closedSessions === 1 ? "sesión" : "sesiones"
             } más en otros dispositivos.`
-          : "Contraseña cambiada.",
+          : saved,
       });
     } catch (err) {
-      setPassState({ busy: false, error: err.message, done: "" });
+      setPassState({ busy: false, done: "", ...failed(err) });
     }
   }
 
@@ -128,12 +153,24 @@ export function AccountSettings() {
       // Recarga completa: la sesion ya no existe y no queda nada que repintar.
       window.location.href = "/";
     } catch (err) {
-      setDangerState((s) => ({ ...s, busy: false, error: err.message }));
+      setDangerState((s) => ({ ...s, busy: false, ...failed(err) }));
     }
   }
 
   return (
     <div className="grid gap-5">
+      {passwordRevoked && (
+        <p
+          role="status"
+          className="rounded-3xl border border-amber-300 bg-amber-50 p-5 text-sm font-medium leading-relaxed text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100"
+        >
+          <strong>Hemos quitado la contraseña anterior de esta cuenta.</strong>{" "}
+          Tu email estaba sin confirmar y cualquiera podría haber creado la
+          cuenta con él. Google ya ha confirmado que es tuyo, así que por
+          seguridad también hemos cerrado las demás sesiones. Desde ahora entras
+          con Google; si quieres, crea abajo una contraseña nueva.
+        </p>
+      )}
       <Panel
         title="Tus datos"
         description={
@@ -143,7 +180,7 @@ export function AccountSettings() {
         }
       >
         <form onSubmit={saveProfile} className="grid gap-4 md:max-w-md" noValidate>
-          {profileState.error && <AlertBox>{profileState.error}</AlertBox>}
+          <FormError state={profileState} google={google} />
           <Field label="Nombre">
             <TextInput
               required
@@ -163,7 +200,7 @@ export function AccountSettings() {
               onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))}
             />
           </Field>
-          {emailChanged && (
+          {emailChanged && hasPassword && (
             <Field
               label="Tu contraseña"
               hint="Cambiar el email pide la contraseña: es la dirección que recupera la cuenta."
@@ -189,18 +226,24 @@ export function AccountSettings() {
 
       <Panel
         title="Contraseña"
-        description="Al cambiarla cerramos las sesiones abiertas en otros dispositivos, pero no esta."
+        description={
+          hasPassword
+            ? "Al cambiarla cerramos las sesiones abiertas en otros dispositivos, pero no esta."
+            : "Entras con Google y tu cuenta no tiene contraseña. Crea una si quieres poder entrar también con tu email."
+        }
       >
         <form onSubmit={savePassword} className="grid gap-4 md:max-w-md" noValidate>
-          {passState.error && <AlertBox>{passState.error}</AlertBox>}
-          <Field label="Contraseña actual">
-            <PasswordInput
-              autoComplete="current-password"
-              required
-              value={pass.current}
-              onChange={(e) => setPass((p) => ({ ...p, current: e.target.value }))}
-            />
-          </Field>
+          <FormError state={passState} google={google} />
+          {hasPassword && (
+            <Field label="Contraseña actual">
+              <PasswordInput
+                autoComplete="current-password"
+                required
+                value={pass.current}
+                onChange={(e) => setPass((p) => ({ ...p, current: e.target.value }))}
+              />
+            </Field>
+          )}
           <Field label="Contraseña nueva" hint="Mínimo 8 caracteres.">
             <PasswordInput
               autoComplete="new-password"
@@ -221,7 +264,11 @@ export function AccountSettings() {
           </Field>
           <div>
             <PrimaryButton type="submit" disabled={passState.busy}>
-              {passState.busy ? "Cambiando…" : "Cambiar contraseña"}
+              {passState.busy
+                ? "Guardando…"
+                : hasPassword
+                  ? "Cambiar contraseña"
+                  : "Crear contraseña"}
             </PrimaryButton>
             <Done>{passState.done}</Done>
           </div>
@@ -256,17 +303,19 @@ export function AccountSettings() {
           </GhostButton>
         ) : (
           <form onSubmit={removeAccount} className="grid gap-4 md:max-w-md" noValidate>
-            {dangerState.error && <AlertBox>{dangerState.error}</AlertBox>}
-            <Field label="Tu contraseña">
-              <PasswordInput
-                autoComplete="current-password"
-                required
-                value={danger.password}
-                onChange={(e) =>
-                  setDanger((d) => ({ ...d, password: e.target.value }))
-                }
-              />
-            </Field>
+            <FormError state={dangerState} google={google} />
+            {hasPassword && (
+              <Field label="Tu contraseña">
+                <PasswordInput
+                  autoComplete="current-password"
+                  required
+                  value={danger.password}
+                  onChange={(e) =>
+                    setDanger((d) => ({ ...d, password: e.target.value }))
+                  }
+                />
+              </Field>
+            )}
             <Field label={`Escribe ${CONFIRM_WORD} para confirmar`}>
               <TextInput
                 required

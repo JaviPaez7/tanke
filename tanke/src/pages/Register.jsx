@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { AuthLayout } from "../components/AuthLayout";
+import { GoogleSignIn } from "../components/GoogleSignIn";
 import {
   AlertBox,
   Field,
@@ -9,6 +10,7 @@ import {
   PrimaryButton,
   TextInput,
 } from "../components/ui";
+import { useGoogleEnabled } from "../hooks/useGoogleEnabled";
 import { safeNext } from "../lib/format";
 
 const MIN_PASSWORD = 8;
@@ -23,6 +25,7 @@ export default function Register() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const google = useGoogleEnabled();
 
   if (user) return <Navigate to={next} replace />;
 
@@ -63,6 +66,7 @@ export default function Register() {
         </p>
       }
     >
+      <GoogleSignIn enabled={google} next={next} />
       <form onSubmit={onSubmit} className="space-y-5" noValidate>
         {error && <AlertBox>{error}</AlertBox>}
         <Field label="Nombre">
@@ -114,8 +118,10 @@ export default function Register() {
           {busy ? "Creando cuenta…" : "Crear cuenta"}
         </PrimaryButton>
         <p className="text-xs font-medium leading-relaxed text-slate-500 dark:text-slate-400">
-          Guardamos tu email y tus gasolineras favoritas. Nada más, y nada sale
-          de aquí.
+          Guardamos tu nombre, tu email y tus gasolineras favoritas. Nada más,
+          y nada sale de aquí.
+          {google &&
+            " Con Google recibimos esos mismos datos y un identificador para reconocerte."}
         </p>
       </form>
     </AuthLayout>

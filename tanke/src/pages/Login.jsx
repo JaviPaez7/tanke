@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { AuthLayout } from "../components/AuthLayout";
+import { GoogleSignIn } from "../components/GoogleSignIn";
 import {
   AlertBox,
   Field,
@@ -9,7 +10,9 @@ import {
   PrimaryButton,
   TextInput,
 } from "../components/ui";
+import { useGoogleEnabled } from "../hooks/useGoogleEnabled";
 import { safeNext } from "../lib/format";
+import { googleErrorMessage } from "../lib/googleErrors";
 
 // Quien llega desde "guardar en favoritas" o desde /admin ya sabe qué quería
 // hacer: el texto lo confirma en vez de darle la bienvenida en abstracto.
@@ -32,8 +35,10 @@ export default function Login() {
   const next = safeNext(params.get("next"));
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  // Si Google ha fallado, el servidor vuelve aquí con el motivo en la URL.
+  const [error, setError] = useState(() => googleErrorMessage(params.get("google")));
   const [busy, setBusy] = useState(false);
+  const google = useGoogleEnabled();
 
   if (user) return <Navigate to={next} replace />;
 
@@ -53,7 +58,13 @@ export default function Login() {
       await login({ email, password });
       navigate(next);
     } catch (err) {
-      setError(err.message);
+      // Sale siempre que fallen las credenciales, exista o no la cuenta: no
+      // revela quién se registró con Google.
+      setError(
+        err.status === 401 && google
+          ? `${err.message} Si creaste la cuenta con Google, usa «Continuar con Google».`
+          : err.message,
+      );
     } finally {
       setBusy(false);
     }
@@ -79,6 +90,7 @@ export default function Login() {
         </p>
       }
     >
+      <GoogleSignIn enabled={google} next={next} />
       {/* noValidate: sin él, el globo nativo del navegador se adelanta al
           mensaje propio y cada navegador lo redacta a su manera. `required` y
           `type="email"` se quedan por accesibilidad y teclado móvil. */}

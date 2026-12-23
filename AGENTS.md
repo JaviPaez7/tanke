@@ -130,12 +130,38 @@ distancia que elige la persona (0,5-5 km) y ordena por precio o por desvío.
 - Registro/login: `/registro`, `/login`. El registro abre sesión y manda un enlace de verificación (`/verificar?token=…`, 24 h, un solo uso); `server/lib/verification.js`
 - Verificación suave: sin confirmar se puede usar todo menos recibir correos de alerta (`runAlerts` filtra `emailVerifiedAt`). `/cuenta` enseña el aviso con "reenviar"
 - Recuperar contraseña: `/recuperar` → email → `/restablecer?token=…` (caduca a los 30 min, un solo uso)
+- Entrar con Google: ver la sección siguiente
 - Front-office extra: `/guias`, `/cuenta` (pestañas: favoritas, alertas, avisos, histórico, ajustes)
 - Ajustes: cambiar nombre/email/contraseña, exportar datos (JSON) y borrar la cuenta. El email nuevo queda pendiente (`pendingEmail` en `/api/auth/me`) hasta abrir el enlace enviado a esa dirección; la antigua recibe aviso
 - Alertas: el job horario (`server/lib/alerts.js`) las evalúa y manda un correo;
   como mucho uno al día por alerta, salvo bajada de 3 céntimos sobre el último aviso
 - Back-office: `/admin` (rol `admin`): usuarios, guías, categorías/etiquetas, avisos e ingesta. Las reglas de validación de guías y taxonomía viven en `server/lib/content.js`; crear y editar validan lo mismo
 - Seed inicial: `ADMIN_EMAIL` / `ADMIN_PASSWORD` solo crean el primer administrador; no tienen valores predeterminados y no promocionan cuentas existentes. En el VPS se borran del `.env` tras el primer arranque (la app avisa en el log si siguen ahí)
+
+## Entrar con Google
+
+OAuth con código de autorización, `state`, `nonce` y PKCE, sin librerías ni
+tokens guardados. `server/lib/google.js` habla con Google,
+`server/lib/googleAccount.js` decide la cuenta y `server/routes/google.js` son
+las dos rutas (`/api/auth/google` y `/api/auth/google/callback`).
+
+- Solo existe con `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`; `/api/meta`
+  devuelve `google` y sin ellas la UI no pinta el botón
+- URI de redirección en Google Cloud: `<APP_URL>/api/auth/google/callback`,
+  idéntico letra por letra
+- Solo entran emails con `email_verified`. La cuenta se busca por `googleId`
+  (el `sub`) y, si no está, por email; nunca se crea otra con el mismo email
+- **Cuenta existente con el email confirmado:** se enlaza y conserva su
+  contraseña. **Sin confirmar:** pudo crearla otra persona con un email ajeno;
+  se enlaza, pero se anulan la contraseña, las sesiones y los enlaces
+  pendientes, y `/cuenta` lo explica. Es lo que hace PocketBase en Neto
+- `User.passwordHash` puede ser `null`. Quien no tiene contraseña confirma los
+  pasos delicados (crear contraseña, cambiar email, baja) habiendo entrado hace
+  menos de 10 minutos (`confirmsIdentity`); si no, el servidor contesta 403 con
+  `code: "reauth"` y la UI ofrece volver a Google
+- Los fallos vuelven a `/login?google=<código>`; los textos están en
+  `src/lib/googleErrors.js`
+- Los tests simulan Google entero en `server/routes/__tests__/google.test.js`
 
 ## Correo
 

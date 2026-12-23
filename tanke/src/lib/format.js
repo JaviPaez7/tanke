@@ -28,10 +28,7 @@ export function formatDate(value) {
   return dateTimeFormat.format(new Date(value));
 }
 
-export function safeNext(value) {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/cuenta";
-  return value;
-}
+export { safeNext } from "../../shared/safeNext.js";
 
 export const REPORT_STATUS = {
   pending: "Pendiente",
