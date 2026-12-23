@@ -114,10 +114,11 @@ const GOOGLE_ANA = {
 const realFetch = globalThis.fetch;
 const google = {
   codes: new Map(),
+  issued: 0,
   // La persona elige cuenta: Google guarda el reto y vuelve con un código.
   approve(location, person) {
     const url = new URL(location);
-    const code = `codigo-${google.codes.size + 1}`;
+    const code = `codigo-${++google.issued}`;
     google.codes.set(code, { params: url.searchParams, person });
     return `/api/auth/google/callback?${new URLSearchParams({
       code,
