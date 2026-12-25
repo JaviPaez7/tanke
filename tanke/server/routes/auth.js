@@ -2,6 +2,7 @@ import { prisma, requireDb } from "../db.js";
 import {
   SESSION_COOKIE,
   changePasswordAndRevoke,
+  confirmsIdentity,
   consumePasswordReset,
   cookieOptions,
   createSession,
@@ -13,6 +14,7 @@ import {
   passwordProblem,
   publicUser,
   rateLimit,
+  rejectIdentity,
   requireAuth,
   updateUserAndInvalidateResets,
   verifyPassword,
@@ -163,10 +165,8 @@ export function registerAuthRoutes(app) {
         if (!isEmail(email)) {
           return res.status(400).json({ error: "El email no es válido." });
         }
-        if (!(await verifyPassword(String(req.body?.password || ""), req.user.passwordHash))) {
-          return res
-            .status(401)
-            .json({ error: "Escribe tu contraseña para cambiar el email." });
+        if (!(await confirmsIdentity(req, String(req.body?.password || "")))) {
+          return rejectIdentity(req, res, "Escribe tu contraseña para cambiar el email.");
         }
         const taken = await prisma.user.findUnique({ where: { email } });
         if (taken) {
@@ -352,10 +352,11 @@ export function registerAuthRoutes(app) {
 
       const problem = await passwordProblem(next, { email: req.user.email });
       if (problem) return res.status(400).json({ error: problem });
-      if (!(await verifyPassword(current, req.user.passwordHash))) {
-        return res.status(401).json({ error: "La contraseña actual no es correcta." });
+      if (!(await confirmsIdentity(req, current))) {
+        return rejectIdentity(req, res, "La contraseña actual no es correcta.");
       }
-      if (current === next) {
+      // Quien entró con Google estrena contraseña: no hay "actual" que comparar.
+      if (req.user.passwordHash && current === next) {
         return res
           .status(400)
           .json({ error: "La contraseña nueva tiene que ser distinta de la actual." });
@@ -379,7 +380,11 @@ export function registerAuthRoutes(app) {
         console.error("Password changed email:", error.message);
       }
 
-      res.json({ ok: true, closedSessions: changed.closedSessions });
+      res.json({
+        ok: true,
+        closedSessions: changed.closedSessions,
+        user: publicUser(changed.user),
+      });
     }),
   );
 
@@ -389,10 +394,8 @@ export function registerAuthRoutes(app) {
     requireAuth,
     wrap(async (req, res) => {
       const password = String(req.body?.password || "");
-      if (!(await verifyPassword(password, req.user.passwordHash))) {
-        return res
-          .status(401)
-          .json({ error: "Escribe tu contraseña para confirmar que eres tú." });
+      if (!(await confirmsIdentity(req, password))) {
+        return rejectIdentity(req, res, "Escribe tu contraseña para confirmar que eres tú.");
       }
       if (req.user.role === "admin") {
         return res.status(403).json({

@@ -32,6 +32,8 @@ export function publicUser(user) {
     name: user.name,
     role: user.role,
     emailVerified: Boolean(user.emailVerifiedAt),
+    // Las cuentas creadas con Google no tienen contraseña que pedir.
+    hasPassword: Boolean(user.passwordHash),
   };
 }
 
@@ -202,7 +204,7 @@ export async function destroySession(token) {
   await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
 }
 
-export async function userFromRequest(req) {
+async function sessionFromRequest(req) {
   if (!prisma) return null;
   const token = req.cookies?.[SESSION_COOKIE];
   if (!token) return null;
@@ -220,7 +222,30 @@ export async function userFromRequest(req) {
   }
 
   if (!session.user.active) return null;
-  return session.user;
+  return session;
+}
+
+export const REAUTH_MINUTES = 10;
+
+/**
+ * Borrar la cuenta, cambiar el email o estrenar contraseña piden algo que una
+ * sesión robada no tenga. Con contraseña, la contraseña. Sin ella (cuenta
+ * creada con Google), haber entrado hace menos de REAUTH_MINUTES: volver a
+ * pasar por Google abre una sesión nueva y repone el plazo.
+ */
+export async function confirmsIdentity(req, password) {
+  if (req.user.passwordHash) return verifyPassword(password, req.user.passwordHash);
+  const age = Date.now() - new Date(req.sessionStartedAt || 0).getTime();
+  return age < REAUTH_MINUTES * 60 * 1000;
+}
+
+/** Respuesta cuando `confirmsIdentity` dice que no. */
+export function rejectIdentity(req, res, passwordMessage) {
+  if (req.user.passwordHash) return res.status(401).json({ error: passwordMessage });
+  return res.status(403).json({
+    code: "reauth",
+    error: "Para confirmar que eres tú, vuelve a entrar con Google y repite este paso.",
+  });
 }
 
 export function wrap(fn) {
@@ -246,7 +271,9 @@ export function requireAdmin(req, res, next) {
 
 export async function attachUser(req, _res, next) {
   try {
-    req.user = await userFromRequest(req);
+    const session = await sessionFromRequest(req);
+    req.user = session?.user || null;
+    req.sessionStartedAt = session?.createdAt || null;
     next();
   } catch (error) {
     next(error);
@@ -265,6 +292,8 @@ export function rateLimit({
   max = 8,
   key,
   message = "Demasiados intentos. Espera un minuto.",
+  // Para rutas que se abren navegando, donde un JSON no le sirve a nadie.
+  onLimit,
 } = {}) {
   return expressRateLimit({
     windowMs,
@@ -275,7 +304,8 @@ export function rateLimit({
       const custom = key?.(req);
       return custom ? String(custom) : ipKeyGenerator(req.ip || "unknown");
     },
-    handler: (_req, res) => {
+    handler: (req, res) => {
+      if (onLimit) return onLimit(req, res);
       res.status(429).json({ error: message });
     },
   });
