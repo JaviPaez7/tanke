@@ -4,33 +4,79 @@ import { useTheme } from "../hooks/useTheme";
 import { BellIcon, ChartLineIcon, HeartFillIcon } from "../icons";
 import { DarkToggle } from "./DarkToggle";
 
-// Lo que se gana al registrarse, en los términos de la app. Sin esto el
-// formulario pide datos sin decir para qué.
+// Lo que se gana al registrarse, en los términos de la app y con un ejemplo de
+// cada cosa. Los precios y las gasolineras son inventados.
 const BENEFITS = [
   {
     icon: HeartFillIcon,
     title: "Guarda tus gasolineras",
-    text: "Las que usas de verdad, con su precio de hoy al abrir la cuenta.",
+    detail: "La del trabajo, hoy",
+    value: "1,089 €",
   },
   {
     icon: BellIcon,
     title: "Avisos de precio",
-    text: "Dinos tu tope por litro y te decimos cuándo alguna baja de ahí.",
+    detail: "Por debajo de tu tope, 1,10\u00a0€",
+    value: "−3 cént.",
+    good: true,
   },
   {
     icon: ChartLineIcon,
     title: "Histórico de Canarias",
-    text: "Guardamos el precio cada día para saber si merece la pena esperar.",
+    detail: "Últimos 30 días",
+    chart: true,
   },
 ];
+
+// El corte y las tarjetas llevan la misma inclinación: 8° (0,14 = tan 8°).
+const CUT =
+  "[clip-path:polygon(0_0,100%_0,100%_calc(100%_-_min(14vw,7rem)),0_100%)] lg:[clip-path:polygon(0_0,100%_0,100%_100%,14dvh_100%)]";
+
+function BenefitCard({ benefit }) {
+  const Icon = benefit.icon;
+  return (
+    <li className="flex items-center gap-3.5 rounded-3xl bg-white p-4 xl:gap-4 xl:p-5 text-slate-900 shadow-[0_24px_48px_-20px_rgb(15_23_42/0.7)] dark:bg-slate-900 dark:text-white">
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300">
+        <Icon className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[17px] font-black tracking-tight">{benefit.title}</span>
+        <span className="block text-sm font-medium text-slate-500 dark:text-slate-400">
+          {benefit.detail}
+        </span>
+      </span>
+      {benefit.chart ? (
+        <svg viewBox="0 0 96 40" aria-hidden="true" className="h-10 w-24 shrink-0">
+          <path
+            d="M3 10l13 5 13-8 13 11 13-3 13 10 13-4 12 12"
+            fill="none"
+            stroke="#4f46e5"
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx="93" cy="33" r="3" fill="#16a34a" />
+        </svg>
+      ) : (
+        <span
+          className={`shrink-0 text-xl font-black tabular-nums tracking-tight ${
+            benefit.good ? "text-green-700 dark:text-green-400" : ""
+          }`}
+        >
+          {benefit.value}
+        </span>
+      )}
+    </li>
+  );
+}
 
 function Wordmark() {
   return (
     <Link
       to="/"
-      className="inline-flex items-baseline text-2xl font-black tracking-tighter text-white"
+      className="inline-flex items-baseline text-2xl font-black tracking-tighter text-slate-900 dark:text-white"
     >
-      Tanke<span className="text-indigo-400">.</span>
+      Tanke<span className="text-indigo-600 dark:text-indigo-400">.</span>
     </Link>
   );
 }
@@ -40,99 +86,64 @@ export function AuthLayout({ title, intro, children, footer }) {
   useHiddenSiteFooter();
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-slate-50 dark:bg-slate-950 font-sans text-slate-800 dark:text-slate-100">
-      {/* El formulario va primero en móvil: quien entra a /login viene a
-          escribir su email, no a leer la propuesta de valor. */}
-      <main className="order-1 lg:order-2 flex flex-col px-4 py-8 sm:px-8 lg:px-12 lg:py-12">
-        <div className="flex items-center justify-between gap-3 lg:justify-end">
-          <Link
-            to="/"
-            className="lg:hidden inline-flex items-baseline text-xl font-black tracking-tighter text-slate-900 dark:text-white"
-          >
-            Tanke<span className="text-indigo-600 dark:text-indigo-400">.</span>
-          </Link>
+    <div className="flex min-h-dvh flex-col bg-white font-sans text-slate-800 dark:bg-slate-950 dark:text-slate-100 lg:grid lg:grid-cols-[minmax(26rem,5fr)_7fr]">
+      <aside
+        className={`relative isolate h-40 shrink-0 overflow-hidden bg-slate-900 sm:h-64 lg:sticky lg:top-0 lg:order-2 lg:h-dvh ${CUT}`}
+      >
+        <picture className="contents">
+          <source
+            type="image/avif"
+            srcSet="/hero-640.avif 640w, /hero-960.avif 960w, /hero-1440.avif 1440w"
+            sizes="(min-width: 1024px) 85vw, 100vw"
+          />
+          <img
+            src="/hero-960.webp"
+            srcSet="/hero-640.webp 640w, /hero-960.webp 960w, /hero-1440.webp 1440w"
+            sizes="(min-width: 1024px) 85vw, 100vw"
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 -z-10 h-full w-full object-cover object-[50%_62%] lg:object-[92%_50%]"
+          />
+        </picture>
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 -z-10 hidden bg-gradient-to-br from-indigo-950/10 via-indigo-950/20 to-indigo-950/70 lg:block"
+        />
+
+        {/* En móvil no caben: arriba queda solo la foto, y la entradilla ya cuenta para qué es la cuenta. */}
+        <div className="hidden h-full flex-col items-end justify-center pr-[7%] lg:flex">
+          <ul className="w-[min(27rem,76%)] -rotate-[8deg] space-y-4">
+            {BENEFITS.map((benefit) => (
+              <BenefitCard key={benefit.title} benefit={benefit} />
+            ))}
+          </ul>
+        </div>
+        <p className="absolute bottom-5 right-6 hidden text-xs font-medium text-white/80 lg:block">
+          Precios oficiales del Ministerio para la Transición Ecológica.
+        </p>
+      </aside>
+
+      <main className="flex flex-1 flex-col px-6 pb-8 pt-2 lg:py-8">
+        <div className="mx-auto flex w-full max-w-[25rem] items-center justify-between gap-3">
+          <Wordmark />
           <DarkToggle isDark={isDark} setIsDark={setIsDark} />
         </div>
 
-        <div className="flex-1 flex items-center justify-center py-8 lg:py-12">
-          <div className="w-full max-w-md motion-safe:animate-[auth-rise_560ms_cubic-bezier(0.16,1,0.3,1)_both]">
-            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-balance">
-              {title}
-            </h1>
+        <div className="flex flex-1 items-center justify-center py-6">
+          <div className="w-full max-w-[25rem] motion-safe:animate-[auth-rise_560ms_cubic-bezier(0.16,1,0.3,1)_both]">
+            <h1 className="text-balance text-3xl font-black tracking-tight sm:text-4xl">{title}</h1>
             {intro && (
               <p className="mt-3 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
                 {intro}
               </p>
             )}
-            <div className="mt-7 rounded-3xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-[0_20px_48px_-28px_rgb(15_23_42/0.5)]">
-              {children}
-            </div>
+            <div className="mt-6">{children}</div>
             {footer && (
-              <div className="mt-6 text-sm text-slate-600 dark:text-slate-300">
-                {footer}
-              </div>
+              <div className="mt-6 text-sm text-slate-600 dark:text-slate-300">{footer}</div>
             )}
           </div>
         </div>
       </main>
-
-      <aside className="order-2 lg:order-1 relative isolate overflow-hidden bg-slate-900 px-6 py-10 sm:px-10 lg:px-12 lg:py-14 flex flex-col">
-        <picture className="contents">
-          <source
-            type="image/avif"
-            srcSet="/hero-640.avif 640w, /hero-960.avif 960w, /hero-1440.avif 1440w"
-            sizes="(min-width: 1024px) 50vw, 100vw"
-          />
-          <img
-            src="/hero-960.webp"
-            srcSet="/hero-640.webp 640w, /hero-960.webp 960w, /hero-1440.webp 1440w"
-            sizes="(min-width: 1024px) 50vw, 100vw"
-            alt=""
-            aria-hidden="true"
-            loading="lazy"
-            className="absolute inset-0 -z-10 h-full w-full object-cover opacity-25"
-          />
-        </picture>
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 -z-10 bg-gradient-to-br from-slate-900 via-slate-900/85 to-indigo-950/90"
-        />
-
-        {/* La marca ya va arriba en móvil; aquí solo desde lg. */}
-        <div className="hidden lg:block">
-          <Wordmark />
-        </div>
-
-        <div className="lg:mt-auto lg:pt-16">
-          <p className="text-2xl sm:text-3xl font-black tracking-tight text-white text-balance max-w-sm">
-            El buscador es público. La cuenta es para no repetir la búsqueda
-            cada semana.
-          </p>
-          <ul className="mt-8 space-y-5 max-w-md">
-            {BENEFITS.map((benefit) => {
-              const Icon = benefit.icon;
-              return (
-                <li key={benefit.title} className="flex gap-3.5">
-                  <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-300">
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-bold text-white">
-                      {benefit.title}
-                    </span>
-                    <span className="block text-sm leading-relaxed text-indigo-100/75">
-                      {benefit.text}
-                    </span>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="mt-8 text-xs font-medium text-indigo-200/70">
-            Precios oficiales del Ministerio para la Transición Ecológica.
-          </p>
-        </div>
-      </aside>
     </div>
   );
 }
