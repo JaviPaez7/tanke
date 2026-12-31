@@ -2,7 +2,7 @@ name: tanke
 
 services:
   db:
-    image: postgres:16.15-alpine
+    image: postgres:16.16-alpine
     restart: unless-stopped
     # Mismo límite y ajuste de PostgreSQL que las demás bases del VPS (gym-db, orbit-db):
     # sin límite, una consulta desbocada podía comerse la memoria de todo el servidor.
