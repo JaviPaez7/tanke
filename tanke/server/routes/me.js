@@ -427,6 +427,7 @@ export function registerMeRoutes(app) {
                 nombre: req.user.name,
                 email: req.user.email,
                 altaEl: req.user.createdAt,
+                idDeGoogle: req.user.googleId || null,
               },
               favoritas: favorites,
               alertas: alerts,

@@ -6,6 +6,7 @@ import { registerArticleRoutes } from "./routes/articles.js";
 import { registerAssistantRoutes } from "./routes/assistant.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerGasRoute } from "./routes/gas.js";
+import { registerGoogleRoutes } from "./routes/google.js";
 import { registerMeRoutes } from "./routes/me.js";
 import { registerMetaRoutes } from "./routes/meta.js";
 import { registerRouteRoutes } from "./routes/route.js";
@@ -18,6 +19,7 @@ export function mountApi(app) {
   registerGasRoute(app);
   registerMetaRoutes(app);
   registerAuthRoutes(app);
+  registerGoogleRoutes(app);
   registerMeRoutes(app);
   registerArticleRoutes(app);
   registerAssistantRoutes(app);
