@@ -32,7 +32,7 @@ Encuentra las gasolineras más baratas de España según combustible, depósito 
 
 | Capa | Tecnología |
 |------|------------|
-| Frontend | React 19 · Vite 7 · Tailwind CSS 4 · Leaflet · React Router |
+| Frontend | React 19 · Vite 8 · Tailwind CSS 4 · Leaflet · React Router |
 | API | Express (`server.js` + `server/`) |
 | Auth | Cookies httpOnly · bcryptjs · Prisma Session |
 | Email | Nodemailer sobre Resend SMTP (`mail.javistudio.dev`) |
